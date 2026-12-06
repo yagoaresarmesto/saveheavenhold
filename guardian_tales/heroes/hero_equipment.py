@@ -191,7 +191,7 @@ def change(account, body, operation_id, route):
 def requested_changes(route, body, profile):
     if route != EQUIP_PARTY:
         changes = selection(route, body)
-        return {body["CharacterId"]: changes}
+        return {body["CharacterId"]: (changes, None)}
     if not isinstance(body, dict) or set(body) != {"equipInfos"}:
         raise ValueError("Provide the party's equipment selections")
     members = body["equipInfos"]
@@ -199,8 +199,11 @@ def requested_changes(route, body, profile):
     assignments = {}
     seen_items = set()
     for member in members:
-        if set(member) - {"Id", *GEAR_FIELDS}:
+        if set(member) - {"Id", "CharacterSpecOriginId", *GEAR_FIELDS}:
             raise ValueError("Unexpected party equipment field")
+        origin = member.get("CharacterSpecOriginId")
+        if "CharacterSpecOriginId" in member and not integer(origin, minimum=1):
+            raise ValueError("Invalid party hero origin")
         changes = {}
         for field in GEAR_FIELDS:
             item = member.get(field) or None
@@ -209,7 +212,7 @@ def requested_changes(route, body, profile):
                     raise ValueError("One item cannot occupy two party slots")
                 seen_items.add(item)
             changes["Accessory1" if field == "Accessory" else field] = item
-        assignments[member["Id"]] = changes
+        assignments[member["Id"]] = changes, origin
     return assignments
 
 
@@ -273,7 +276,7 @@ def _change_in_transaction(account, body, operation_id, route):
             raise ValueError("Head Hunter trial collides with the original catalog")
         items[spec["Id"]] = spec
     changed = False
-    for character_id, changes in assignments.items():
+    for character_id, (changes, origin) in assignments.items():
         target = roster.get(character_id)
         hero = (
             heroes.get(target["CharacterId"])
@@ -282,6 +285,8 @@ def _change_in_transaction(account, body, operation_id, route):
         )
         if hero is None:
             raise ValueError("Missing owned hero or hero specification")
+        if origin is not None and origin != hero.get("OriginId", hero["Id"]):
+            raise ValueError("Party hero origin does not match the owned hero")
         for field, ident in changes.items():
             if ident is None:
                 continue

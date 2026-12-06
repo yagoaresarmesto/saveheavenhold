@@ -316,10 +316,14 @@ The Party Settings screen submits its selected characters together to
 `/user/change-characters-equipments`. Each entry names an inventory hero and
 its weapon, shield, accessory, two cards, merch and relic. The server validates
 the whole selection, transfers the equipped items, then saves one account revision.
+Kamazone Auto-Equip also sends `CharacterSpecOriginId` for each party member.
+When present, it must match the catalog origin of the selected owned hero.
 An omitted slot unequips that slot. Costumes are edited separately in the game.
 Resubmitting the currently equipped items of all 141 armed heroes on an in-memory
 copy of the imported account preserved the profile exactly. Signed tests also cover
 swapping two heroes' gear, retrying the request and rejecting an invalid last hero.
+Replaying the four-hero Kamazone request on an in-memory copy applied its 25
+equipped items in one revision. Retrying it preserved the resulting profile.
 
 ## Village parties, harvest tickets and airships
 
