@@ -9,14 +9,15 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from guardian_tales.launcher import session as sessions
 from guardian_tales.launcher import updates
 from guardian_tales.launcher.session import PACKAGE, Session, SessionIssue, apk_files, install_apks
-from guardian_tales.launcher.setup import import_account, install_content
+from guardian_tales.launcher.setup import export_account, import_account, install_content
+from guardian_tales.runtime.state_lock import StateLock
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
@@ -34,6 +35,8 @@ class LauncherViewTests(unittest.TestCase):
                 root.update()
                 self.assertEqual(ui.tabs.select(), str(ui.setup_page))
                 self.assertEqual(ui.navigation.get(), str(ui.setup_page))
+                self.assertFalse(ui.export_button.winfo_manager())
+                self.assertEqual(ui.save_button.winfo_manager(), "pack")
                 content = ui.session.content
                 (content / "reference").mkdir(parents=True)
                 for name in (
@@ -65,6 +68,8 @@ class LauncherViewTests(unittest.TestCase):
                 root.update()
                 self.assertEqual(ui.navigation.get(), str(ui.play_page))
                 self.assertFalse(ui.start_button.instate(["disabled"]))
+                self.assertEqual(ui.export_button.winfo_manager(), "pack")
+                self.assertFalse(ui.export_button.instate(["disabled"]))
                 ui.tabs.select(ui.setup_page)
                 ui.render()
                 self.assertEqual(ui.tabs.select(), str(ui.setup_page))
@@ -79,6 +84,7 @@ class LauncherViewTests(unittest.TestCase):
                 self.assertEqual(ui.open_button.winfo_manager(), "pack")
                 self.assertTrue(ui.selector.instate(["disabled"]))
                 self.assertFalse(ui.stop_button.instate(["disabled"]))
+                self.assertTrue(ui.export_button.instate(["disabled"]))
             finally:
                 for event in root.tk.splitlist(root.tk.call("after", "info")):
                     root.after_cancel(event)
@@ -355,6 +361,61 @@ class LauncherImportTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         self.archive(hashlib.sha256(self.data).hexdigest())
         import_account(self.path, self.destination)
+
+    def test_export_restores_committed_wal_and_optional_trial_progress(self):
+        state = self.root / "current"
+        state.mkdir()
+        (state / "server.sqlite3").write_bytes(self.data)
+        (state / "private.txt").touch()
+        trial = "andras-myth-trial.sqlite3"
+        with closing(sqlite3.connect(state / "server.sqlite3")) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE progress (floor INTEGER)")
+            db.execute("INSERT INTO progress VALUES (1415)")
+            db.commit()
+            for include_trial in (False, True):
+                with self.subTest(include_trial=include_trial):
+                    names = ["server.sqlite3"]
+                    if include_trial:
+                        names.append(trial)
+                        with closing(sqlite3.connect(state / trial)) as trial_db:
+                            trial_db.execute("CREATE TABLE trial (score INTEGER)")
+                            trial_db.execute("INSERT INTO trial VALUES (17)")
+                            trial_db.commit()
+                    export_account(state, self.path)
+                    with zipfile.ZipFile(self.path) as archive:
+                        self.assertCountEqual(
+                            archive.namelist(), names + [name + ".sha256" for name in names]
+                        )
+                    restored = self.root / f"restored-{include_trial}"
+                    import_account(self.path, restored)
+                    with closing(sqlite3.connect(restored / "server.sqlite3")) as copy:
+                        self.assertEqual(
+                            copy.execute("SELECT floor FROM progress").fetchone(), (1415,)
+                        )
+                    if include_trial:
+                        with closing(sqlite3.connect(restored / trial)) as copy:
+                            self.assertEqual(
+                                copy.execute("SELECT score FROM trial").fetchone(), (17,)
+                            )
+
+    def test_failed_export_preserves_the_existing_backup_and_local_account(self):
+        state = self.root
+        self.path.write_bytes(b"previous backup")
+        with StateLock(state), self.assertRaisesRegex(RuntimeError, "in use"):
+            export_account(state, self.path)
+        with self.assertRaisesRegex(ValueError, "zip file"):
+            export_account(state, self.root / "server.sqlite3")
+        with self.assertRaisesRegex(ValueError, "no local account"):
+            export_account(state / "absent", self.path)
+        self.assertEqual((state / "server.sqlite3").read_bytes(), self.data)
+        with closing(sqlite3.connect(state / "server.sqlite3")) as db:
+            db.execute("DELETE FROM imported_account")
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "No imported account"):
+            export_account(state, self.path)
+        self.assertEqual(self.path.read_bytes(), b"previous backup")
+        self.assertFalse(list(self.root.glob(".gt-save-*")))
 
     def test_bad_content_preserves_profile(self):
         manifest = self.root / "content-manifest.json"

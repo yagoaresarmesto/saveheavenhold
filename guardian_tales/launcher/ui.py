@@ -9,6 +9,7 @@ import sys
 import threading
 import tkinter as tk
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -38,6 +39,7 @@ from guardian_tales.launcher.setup import (
     ACCOUNT_CHECK,
     content_pending,
     content_status,
+    export_account,
     import_account,
     install_content,
     retry_content,
@@ -309,7 +311,7 @@ class Launcher:
                 )
             elif var is self.save_state:
                 self.save_button = self.button(row, "Select save ZIP", self.pick_save)
-                self.save_button.pack(side="right")
+                self.export_button = self.button(row, "Export save ZIP", self.export_save)
             else:
                 self.button(row, "Locate MuMu", self.pick_cli).pack(side="right")
             area = tk.Frame(setup, bg=CARD)
@@ -404,6 +406,8 @@ class Launcher:
         saved = (self.session.state / "server.sqlite3").is_file()
         self.save_state.set("Working copy ready" if saved else "Waiting for a save")
         running = bool(self.session.workers)
+        if running and saved:
+            self.save_state.set("Stop the session to export your save")
         ready = bool(content and saved and not pending)
         restore_needed = (
             self.selection()
@@ -480,6 +484,10 @@ class Launcher:
             self.save_button.pack_forget()
         else:
             self.save_button.pack(side="right")
+        if saved:
+            self.export_button.pack(side="right")
+        else:
+            self.export_button.pack_forget()
         if pending or (content and saved):
             self.drive_button.pack_forget()
         else:
@@ -638,6 +646,24 @@ class Launcher:
                 "Verifying and importing the account…",
                 lambda: import_account(path, self.session.state),
                 lambda _: self.account_status.set("Account imported."),
+                notice=self.account_status,
+            )
+
+    def export_save(self):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Export your local save",
+            initialdir=Path.home(),
+            initialfile=f"guardian-tales-save-import-{stamp}.zip",
+            defaultextension=".zip",
+            filetypes=[("Save archive", "*.zip")],
+        )
+        if path:
+            self.task(
+                "Exporting and verifying your save…",
+                lambda: export_account(self.session.state, path),
+                lambda _: self.account_status.set(f"Save exported to {path}"),
                 notice=self.account_status,
             )
 

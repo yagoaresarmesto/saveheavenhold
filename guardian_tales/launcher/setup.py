@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Import the supplied Drive content and save into a separate launcher profile."""
+"""Install game content and transfer saves to and from the launcher profile."""
 
 import hashlib
 import json
@@ -210,6 +210,41 @@ def import_account(archive, destination):
                 ):
                     raise ValueError("No imported account found in the selected save.")
         prepared.rename(destination)
+
+
+def export_account(state, archive):
+    state, archive = Path(state).resolve(), Path(archive)
+    if archive.suffix.lower() != ".zip":
+        raise ValueError("Choose a .zip file for the exported save.")
+    if not (state / DATABASES[0]).is_file():
+        raise ValueError("There is no local account to export.")
+
+    with (
+        tempfile.TemporaryDirectory() as work,
+        tempfile.TemporaryDirectory(dir=archive.parent, prefix=".gt-save-") as staging,
+    ):
+        work = Path(work)
+        pending = Path(staging) / "save.zip"
+        with StateLock(state), zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as bundle:
+            for name in DATABASES:
+                source = state / name
+                if name != DATABASES[0] and not source.exists():
+                    continue
+                snapshot = work / name
+                with (
+                    closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
+                    closing(sqlite3.connect(snapshot)) as backup,
+                ):
+                    db.backup(backup)
+                bundle.write(snapshot, name)
+                with snapshot.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                bundle.writestr(name + ".sha256", f"{digest}  {name}\n")
+                snapshot.unlink()
+
+        # Exercise the same restore path as a fresh launcher before replacing any previous backup.
+        import_account(pending, work / "restored")
+        pending.replace(archive)
 
 
 def content_status(content):

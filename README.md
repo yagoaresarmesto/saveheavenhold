@@ -19,6 +19,8 @@ The portable launcher includes Python, the local server and the web dashboard. T
 
 For later sessions, open the same `Launcher.exe`. To update the launcher and bundled backend to the latest published version from `main`, stop the session and click **Check for updates**. Your save, resources and emulator selection stay in `Player data`. [Full launcher guide](docs/windows-launcher-preview.md)
 
+To keep a portable copy of your progress, stop the session and choose **Setup → Local account → Export save ZIP**. Save it outside the launcher folder. In a fresh installation, restore it with **Setup → Select save ZIP** and supply the game files separately.
+
 ## Inventory editor
 
 Use the standalone dashboard for save edits. Run this from the repository root after restoring your save and importing the matching content.
