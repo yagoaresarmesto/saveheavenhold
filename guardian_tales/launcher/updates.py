@@ -19,8 +19,8 @@ try:
 except ImportError:  # Source checkouts can run with only the standard library.
     certifi = None
 
-REPOSITORY = "yagoaresarmesto/guardian-tales-local-server"
-API = f"https://api.github.com/repos/{REPOSITORY}/releases"
+REPOSITORY_ID = 1460339275
+API = f"https://api.github.com/repositories/{REPOSITORY_ID}/releases"
 ASSET = "Guardian-Tales-Launcher-Windows-x64.zip"
 STORE = ".launcher-updates"
 STAMP = "Application/launcher-build.txt"
@@ -75,7 +75,13 @@ def latest_release():
         return None
     number, tag, item = newest
     title = re.fullmatch(r"Windows launcher ([0-9]+\.[0-9]+(?:\.[0-9]+)?)", item.get("name") or "")
-    url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{ASSET}"
+    page_url = re.fullmatch(
+        rf"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/releases/tag/{re.escape(tag)}",
+        item.get("html_url") or "",
+    )
+    if not page_url:
+        raise ValueError(f"GitHub returned an unexpected release URL for build {number}.")
+    url = f"https://github.com/{page_url[1]}/releases/download/{tag}/{ASSET}"
     for asset in item["assets"]:
         if asset["name"] != ASSET or asset["browser_download_url"] != url:
             continue

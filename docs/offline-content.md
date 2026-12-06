@@ -2,7 +2,7 @@
 
 Use this guide to prepare the server and its local content without contacting
 the official game services. The project hosts the preserved content as
-[GitHub Release attachments](https://github.com/yagoaresarmesto/guardian-tales-local-server/releases/tag/content-3.57.0-eu-20261117).
+[GitHub Release attachments](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117).
 An ordinary source clone or GitHub's automatic **Source code (zip)** download
 does not include those attachments.
 
@@ -22,8 +22,8 @@ Git is needed for the clone command; alternatively extract the source download.
 No `pip install` or third-party Python runtime dependencies are required.
 
 ```sh
-git clone https://github.com/yagoaresarmesto/guardian-tales-local-server.git
-cd guardian-tales-local-server
+git clone https://github.com/yagoaresarmesto/saveheavenhold.git
+cd saveheavenhold
 ```
 
 Run all following commands from this repository folder. On Windows, use
@@ -33,12 +33,12 @@ imported data and working space, plus separate emulator storage.
 
 ## 2. Download all four content files
 
-From the [3.57.0 European content release](https://github.com/yagoaresarmesto/guardian-tales-local-server/releases/tag/content-3.57.0-eu-20261117),
+From the [3.57.0 European content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117),
 download these four attachments and place them together in the included
 [`local/downloads/` folder](../local/downloads/README.md) inside the repository:
 
 ```text
-guardian-tales-local-server/
+saveheavenhold/
   guardian_tales/
   docs/
   local/

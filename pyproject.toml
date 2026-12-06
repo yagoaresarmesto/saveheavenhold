@@ -29,8 +29,8 @@ hero-trials = ["xxhash>=3.5,<5", "cryptography>=46,<49"]
 gt-local = "guardian_tales.__main__:main"
 
 [project.urls]
-Repository = "https://github.com/yagoaresarmesto/guardian-tales-local-server"
-Issues = "https://github.com/yagoaresarmesto/guardian-tales-local-server/issues"
+Repository = "https://github.com/yagoaresarmesto/saveheavenhold"
+Issues = "https://github.com/yagoaresarmesto/saveheavenhold/issues"
 
 [tool.setuptools.packages.find]
 include = ["guardian_tales*"]

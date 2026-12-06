@@ -9,7 +9,7 @@ server's existing implementation limits in mind; this is a setup test.
    certificate store without disabling TLS verification:
 
    ```sh
-   git -c http.sslBackend=schannel clone https://github.com/yagoaresarmesto/guardian-tales-local-server.git
+   git -c http.sslBackend=schannel clone https://github.com/yagoaresarmesto/saveheavenhold.git
    ```
 
    From inside that clone, `git config http.sslBackend schannel` retains that

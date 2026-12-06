@@ -1,7 +1,7 @@
 # Put the offline content downloads here
 
 Download these four attachments from the
-[3.57.0 European content release](https://github.com/yagoaresarmesto/guardian-tales-local-server/releases/tag/content-3.57.0-eu-20261117)
+[3.57.0 European content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117)
 and place them together in this folder, keeping their original names:
 
 ```text

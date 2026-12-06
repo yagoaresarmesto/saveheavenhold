@@ -107,7 +107,7 @@ or `import/`, even if force-added; the import marker must remain empty.
 ## Contribute changes on GitHub
 
 The repository is hosted at
-[yagoaresarmesto/guardian-tales-local-server](https://github.com/yagoaresarmesto/guardian-tales-local-server).
+[yagoaresarmesto/saveheavenhold](https://github.com/yagoaresarmesto/saveheavenhold).
 Create a branch for a focused change, run the checks, and review the staged diff
 before committing with your configured Git identity:
 
@@ -129,7 +129,7 @@ The workflow runs the regression suite and demo on Linux with Python 3.11 and
 TLS files and does not need game data or secrets. The Actions configuration uses
 the official [checkout](https://github.com/actions/checkout) and
 [setup-python](https://github.com/actions/setup-python) usage. Check the
-[hosted workflow runs](https://github.com/yagoaresarmesto/guardian-tales-local-server/actions/workflows/ci.yml)
+[hosted workflow runs](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/ci.yml)
 for the result associated with a particular commit; local verification records
 are separate snapshots.
 

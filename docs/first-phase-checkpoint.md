@@ -63,7 +63,7 @@ batches are rejected before changing the account.
 Transactions and persistent receipts protect balances, inventory IDs, progress
 and one-time rewards against retries. The automated suite has **59 passing
 tests**, including rejection, restart and write-failure rollback cases. The
-latest implementation passed [GitHub Actions](https://github.com/yagoaresarmesto/guardian-tales-local-server/actions/runs/43938613922).
+latest implementation passed [GitHub Actions](https://github.com/yagoaresarmesto/saveheavenhold/actions/runs/43938613922).
 
 ## Contract map
 

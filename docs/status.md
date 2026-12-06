@@ -2274,7 +2274,7 @@ the APK reopened the same saved character in the lobby with its 40 reserve
 stamina, and automatic restoration passed again. A clean wheel build, installed
 demo, console entry point, Black check and Ruff check also passed. See the
 machine-readable [local verification record](verification.json) and the
-[GitHub Actions runs](https://github.com/yagoaresarmesto/guardian-tales-local-server/actions/workflows/ci.yml)
+[GitHub Actions runs](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/ci.yml)
 for hosted results associated with each published commit.
 
 These observations do not mean an arbitrary fresh clone of this repository can
@@ -2395,7 +2395,7 @@ runs for the same ref. The seven obsolete stuck runs were cancelled.
 Both Python 3.11.18 and 3.13.18 pass all 234 tests and the synthetic TLS demo
 with external networking disabled. This is a transport/CI correction; no player
 save or resource content was changed. Hosted results remain recorded per commit
-in [GitHub Actions](https://github.com/yagoaresarmesto/guardian-tales-local-server/actions/workflows/ci.yml).
+in [GitHub Actions](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/ci.yml).
 
 ## Fresh PyCharm setup and public client bridge
 

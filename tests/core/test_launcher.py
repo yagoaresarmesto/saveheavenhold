@@ -263,17 +263,17 @@ class LauncherUpdateTests(unittest.TestCase):
         self.assertFalse((self.root / updates.STORE / "current").exists())
 
     def test_only_the_newest_published_windows_package_is_offered(self):
-        def metadata(build):
+        def metadata(build, repository="some-owner/some-renamed-project"):
             tag = f"launcher-win-{build}"
-            url = f"https://github.com/{updates.REPOSITORY}/releases/download/{tag}/{updates.ASSET}"
+            base = f"https://github.com/{repository}/releases"
             asset = dict(
                 state="uploaded",
                 size=64,
                 name=updates.ASSET,
                 digest="sha256:" + "1" * 64,
-                browser_download_url=url,
+                browser_download_url=f"{base}/download/{tag}/{updates.ASSET}",
             )
-            return dict(tag_name=tag, draft=False, assets=[asset])
+            return dict(tag_name=tag, html_url=f"{base}/tag/{tag}", draft=False, assets=[asset])
 
         older, newer, draft = metadata(9), metadata(10), metadata(11)
         draft["draft"] = True
@@ -286,8 +286,20 @@ class LauncherUpdateTests(unittest.TestCase):
                 ),
                 io.BytesIO(json.dumps([newer]).encode()),
             ],
-        ):
+        ) as get:
             self.assertEqual(updates.latest_release().build, 10)
+        endpoint = "https://api.github.com/repositories/1460339275/releases"
+        self.assertEqual(
+            [call.args[0].full_url for call in get.call_args_list],
+            [f"{endpoint}?per_page=100&page={page}" for page in (1, 2)],
+        )
+        misplaced = metadata(10, "another-owner/another-repo")
+        misplaced["html_url"] = newer["html_url"]
+        with patch.object(
+            updates, "urlopen", return_value=io.BytesIO(json.dumps([misplaced]).encode())
+        ):
+            with self.assertRaisesRegex(ValueError, "no verified Windows package"):
+                updates.latest_release()
         newer["assets"][0]["digest"] = None
         with patch.object(
             updates, "urlopen", return_value=io.BytesIO(json.dumps([newer, older]).encode())

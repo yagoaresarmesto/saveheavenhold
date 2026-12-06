@@ -11,7 +11,7 @@ Run a private Guardian Tales save on your PC, open it in the Android client, and
 
 The portable launcher includes Python, the local server and the web dashboard. To play, you also need MuMu Player 12 on Windows x64 and the game files and account backup from Drive.
 
-1. **Download the launcher.** Download [Guardian-Tales-Launcher-Windows-x64.zip from the latest release](https://github.com/yagoaresarmesto/guardian-tales-local-server/releases/latest/download/Guardian-Tales-Launcher-Windows-x64.zip). Extract the whole ZIP to a folder you can write to, then double-click `Launcher.exe`.
+1. **Download the launcher.** Download [Guardian-Tales-Launcher-Windows-x64.zip from the latest release](https://github.com/yagoaresarmesto/saveheavenhold/releases/latest/download/Guardian-Tales-Launcher-Windows-x64.zip). Extract the whole ZIP to a folder you can write to, then double-click `Launcher.exe`.
 2. **Prepare the Drive files.** Download `content-manifest.json`, all the content ZIP parts, your `guardian-tales-save-import-*.zip` account backup and the matching game package (`.apks`, or the base APK and its splits) into a separate folder. If Drive wrapped the files in `drive-download-*.zip` archives, extract those outer archives. Keep the original content ZIP parts compressed beside the manifest and leave the save ZIP intact.
 3. **Import your account and resources.** Select **Setup → Choose Drive folder** and pick that folder. When the import finishes, the launcher opens **Play** and shows **Game files verified** and **Account ready**.
 4. **Install the game in MuMu.** Create and start a dedicated Android 12 instance in MuMu Player 12. Leave it on the Android home screen. In **Play**, click **Refresh MuMu**, select that instance and choose **Install APK files**. Select the single `.apks` file or all the matching APK splits together with the base APK.
@@ -66,8 +66,8 @@ The documented setup uses Windows, Python 3.11+, Git, OpenSSL and a dedicated Mu
 In PowerShell, clone the project and create a virtual environment. Run the remaining commands from this repository root.
 
 ```powershell
-git clone https://github.com/yagoaresarmesto/guardian-tales-local-server.git
-cd guardian-tales-local-server
+git clone https://github.com/yagoaresarmesto/saveheavenhold.git
+cd saveheavenhold
 py -3.11 -m venv .venv
 ```
 
@@ -78,7 +78,7 @@ Place `content-manifest.json` and all ZIP parts from the same pack in `local/dow
 .\.venv\Scripts\python.exe -m guardian_tales content check --data-dir local/client-data
 ```
 
-The published EU pack provides the English/Spanish baseline. Additional languages, artwork and practice catalogs depend on the pack you import. [3.57.0 EU content release](https://github.com/yagoaresarmesto/guardian-tales-local-server/releases/tag/content-3.57.0-eu-20261117) · [File placement and verification](docs/offline-content.md)
+The published EU pack provides the English/Spanish baseline. Additional languages, artwork and practice catalogs depend on the pack you import. [3.57.0 EU content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117) · [File placement and verification](docs/offline-content.md)
 
 ### 2. Restore the account before the first backend start
 
@@ -218,7 +218,7 @@ For repeatable campaign testing, `campaign preview` shows the changes in memory 
 
 - **Playing and administration** — [Dashboard guide](docs/dashboard.md), [server options](docs/setup.md), [reference data and game mechanics](docs/reference-data.md), [local administration](docs/administration.md).
 - **Optional experiments** — [Andras Myth trial](docs/reference-data.md#experimental-andras-myth-view), [Classic Co-op Defense](docs/reference-data.md#classic-co-op-defense-trial), [Head Hunter](docs/head-hunter.md), [fixed-stat test items](docs/test-items.md).
-- **Development** — [Source-only demo](docs/setup.md#run-the-synthetic-demo), [architecture](docs/architecture.md), [protocol](docs/protocol.md), [test groups](tests/README.md), [development checks](docs/development.md) and [CI](https://github.com/yagoaresarmesto/guardian-tales-local-server/actions/workflows/ci.yml).
+- **Development** — [Source-only demo](docs/setup.md#run-the-synthetic-demo), [architecture](docs/architecture.md), [protocol](docs/protocol.md), [test groups](tests/README.md), [development checks](docs/development.md) and [CI](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/ci.yml).
 
 ## License
 

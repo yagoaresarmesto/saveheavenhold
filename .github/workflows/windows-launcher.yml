@@ -128,4 +128,4 @@ jobs:
           gh release create "launcher-win-$BUILD_NUMBER" Guardian-Tales-Launcher-Windows-x64.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Windows launcher $RELEASE_VERSION" \
-            --notes "Windows x64 launcher and local backend from main ($GITHUB_SHA). Download and extract the ZIP for a new installation. Existing installations can use Check for updates and keep their Player data."
+            --notes "Windows x64 launcher and local backend from main ($GITHUB_SHA). Download and extract the ZIP for a new installation. Builds 15 and later can use Check for updates. For older installations, [follow the migration steps](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/windows-launcher-preview.md#updating-an-older-installation) to keep your Player data."
