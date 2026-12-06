@@ -78,7 +78,7 @@ Place `content-manifest.json` and all ZIP parts from the same pack in `local/dow
 .\.venv\Scripts\python.exe -m guardian_tales content check --data-dir local/client-data
 ```
 
-The published EU pack provides the English/Spanish baseline. Additional languages, artwork and practice catalogs depend on the pack you import. [3.57.0 EU content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117) · [File placement and verification](docs/offline-content.md)
+The 3.57.0 EU content pack is supplied separately through Drive. Additional languages, artwork and practice catalogs depend on the pack you import. [File placement and verification](docs/offline-content.md)
 
 ### 2. Restore the account before the first backend start
 

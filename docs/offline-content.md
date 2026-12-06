@@ -1,10 +1,8 @@
 # Offline content: download, file placement and startup
 
 Use this guide to prepare the server and its local content without contacting
-the official game services. The project hosts the preserved content as
-[GitHub Release attachments](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117).
-An ordinary source clone or GitHub's automatic **Source code (zip)** download
-does not include those attachments.
+the official game services. Get the matching 3.57.0 EU content pack from the
+Drive folder supplied with your setup files. GitHub hosts the source and launcher.
 
 The required game installation is **Guardian Tales 3.57.0 for Android, Google
 Play, European service**, package `com.kakaogames.gdts`. Supply your own matching
@@ -33,9 +31,9 @@ imported data and working space, plus separate emulator storage.
 
 ## 2. Download all four content files
 
-From the [3.57.0 European content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117),
-download these four attachments and place them together in the included
-[`local/downloads/` folder](../local/downloads/README.md) inside the repository:
+Download the manifest and all its ZIP parts from Drive. If Drive wrapped them
+in `drive-download-*.zip` files, extract the outer archives. The example below
+shows a three-part pack in the [`local/downloads/` folder](../local/downloads/README.md).
 
 ```text
 saveheavenhold/

@@ -1,8 +1,7 @@
 # Put the offline content downloads here
 
-Download these four attachments from the
-[3.57.0 European content release](https://github.com/yagoaresarmesto/saveheavenhold/releases/tag/content-3.57.0-eu-20261117)
-and place them together in this folder, keeping their original names:
+Download the 3.57.0 EU content manifest and all its ZIP parts from your Drive
+setup folder. Keep their original names and place them together as in this example.
 
 ```text
 local/downloads/
