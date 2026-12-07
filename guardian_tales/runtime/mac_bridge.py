@@ -93,8 +93,13 @@ class LocalDevice:
 
     def check_health(self):
         response = self.call(
-            "exec-out",
-            r"printf 'GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n' | toybox nc -w 5 127.0.0.1 17657",
+            "shell",
+            "-T",
+            "if command -v curl >/dev/null; then "
+            "exec curl -q --noproxy '*' --max-time 5 --http1.0 -sSi http://127.0.0.1:17657/health; "
+            # Some MuMu builds drop the reverse connection as soon as netcat's stdin closes.
+            r"else { printf 'GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n'; sleep 5; } "
+            "| toybox nc -w 5 -W 5 127.0.0.1 17657; fi",
         )
         header, _, body = response.partition(b"\r\n\r\n")
         if not re.match(rb"HTTP/1\.[01] 200\b", header) or (

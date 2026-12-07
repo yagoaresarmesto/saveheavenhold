@@ -58,7 +58,7 @@ class FakeAdb:
             elif args[:2] == ["reverse", "--remove"]:
                 del self.ports[args[2]]
                 data = b""
-            elif args[0] == "exec-out" and "GET /health" in args[1]:
+            elif args[:2] == ["shell", "-T"] and "/health" in args[2]:
                 assert self.ports["tcp:17657"] == "tcp:17657"
                 data = self.health
             else:
@@ -122,10 +122,16 @@ class MacBridgeTests(unittest.TestCase):
         self.assertEqual(self.adb.ports, {"tcp:10500": "tcp:10500"})
 
     def test_wrong_backend_rolls_back(self):
-        self.adb.health = b"HTTP/1.1 404 Not Found\r\n\r\n"
-        with self.assertRaises(SystemExit):
-            self.cli("run")
-        self.assertEqual(self.adb.ports, {})
+        for reply in (
+            b"",
+            b"HTTP/1.1 404 Not Found\r\n\r\n",
+            b'HTTP/1.0 200 OK\r\n\r\n{"service":"different backend"}',
+        ):
+            with self.subTest(reply=reply):
+                self.adb.health = reply
+                with self.assertRaises(SystemExit):
+                    self.cli("run")
+                self.assertEqual(self.adb.ports, {})
 
     def test_restore_checks_device_and_only_removes_matching_forwards(self):
         device = mac_bridge.LocalDevice("adb", self.adb.serial)

@@ -33,4 +33,4 @@ To end a longer session, press **Ctrl+C** before closing the emulator. If the de
 
 The recovery record is stored in `local/mac-android-bridge/mac-forward.json`. Use the same session directory if you supplied `--session-dir`. Existing mappings are preserved. Cleanup checks the device identity and each target before removing a mapping.
 
-Automated tests use simulated ADB responses. Physical Apple Silicon testing, including a run on an M4 Pro and BlueStacks Air compatibility, remains pending.
+On an M4 Pro with MuMuPlayer Pro, **Start local MuMu session** reached **LOCAL PORTS READY** using an isolated account. **Stop session** restored the original port mappings. Both Android's curl and the Toybox netcat fallback verified a loopback test server on that instance. Automated tests also exercise failed health checks and cleanup with simulated ADB responses. BlueStacks Air compatibility remains unverified.

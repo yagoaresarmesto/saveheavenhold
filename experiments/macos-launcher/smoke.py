@@ -55,6 +55,29 @@ def main():
     resources = app / "Contents/Resources"
     assert platform.machine() == "arm64"
     assert Path(sys.executable).resolve().is_relative_to(resources)
+    # A worker can report a startup error while its parent still holds stdin open.
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "guardian_tales.launcher.worker",
+            "android-bridge",
+            "mac",
+            "check",
+            "--serial",
+            "invalid",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        cwd=resources,
+    ) as worker:
+        try:
+            assert worker.wait(timeout=10) == 2
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+        assert b"Use the exact local ADB serial" in worker.stdout.read()
     sys.path.insert(0, str(resources))
     from preview import Preview
     from session import default_mumu_app, endpoint, endpoints, mumu_adb
