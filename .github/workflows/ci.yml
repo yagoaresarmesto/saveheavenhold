@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python scripts/generate_dev_cert.py
+      - run: python -m pip install ".[dump-import]"
       - run: python -m guardian_tales validate
       - run: python -m guardian_tales demo
       - run: python scripts/check_repository.py

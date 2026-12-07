@@ -135,8 +135,8 @@ def retry_content(destination, *, progress=None):
         _finish_content(destination, _staging(destination), progress)
 
 
-def install_content(manifest, destination, *, progress=None, save=None):
-    manifest, destination = Path(manifest), Path(destination)
+def _install(destination, prepare, *, progress=None, save=None):
+    destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with StateLock(destination.parent, filename=".content-import.lock"):
         if content_pending(destination):
@@ -155,20 +155,40 @@ def install_content(manifest, destination, *, progress=None, save=None):
                 except OSError as error:
                     raise ValueError(f"The import folder is already in use: {stage}") from error
         if progress:
-            progress("Checking ZIP parts, free space and destination permissions", 0, 0)
+            progress("Checking installation inputs and destination", 0, 0)
         stage.mkdir()
         try:
             job.write_text(
                 json.dumps({"save": str(Path(save).resolve()) if save else None}), encoding="utf-8"
             )
-            _preflight(manifest, stage, save)
-            result = import_pack(manifest, stage / "content", progress=progress)
+            result = prepare(stage)
             (stage / "verified").touch()
         except Exception:
             shutil.rmtree(stage)
             raise
         _finish_content(destination, stage, progress)
         return result
+
+
+def install_content(manifest, destination, *, progress=None, save=None):
+    manifest = Path(manifest)
+
+    def prepare(stage):
+        _preflight(manifest, stage, save)
+        return import_pack(manifest, stage / "content", progress=progress)
+
+    return _install(destination, prepare, progress=progress, save=save)
+
+
+def install_dump(folder, apks, destination, *, progress=None):
+    from guardian_tales.content.dump_import import prepare_dump
+    from guardian_tales.launcher.session import apk_files
+
+    def prepare(stage):
+        with apk_files(apks) as paths:
+            return prepare_dump(folder, paths, stage / "content", progress=progress)
+
+    return _install(destination, prepare, progress=progress)
 
 
 def import_account(archive, destination):

@@ -168,6 +168,31 @@ def install_apks(cli, target, files):
     return "Game installed and verified."
 
 
+def imported_apks(content):
+    """Use only the APKs copied and verified during this profile's dump import."""
+    from guardian_tales.content.content_pack import metadata
+    from guardian_tales.content.dump_import import inspect_apks
+
+    content = Path(content).resolve()
+    manifest = json.loads((content / "content-manifest.json").read_text(encoding="utf-8"))
+    paths = []
+    for name, expected in manifest.get("installers", {}).items():
+        path = content / "installers" / name
+        if (
+            Path(name).name != name
+            or not name.endswith(".apk")
+            or not path.is_file()
+            or path.is_symlink()
+            or not path.resolve().is_relative_to(content)
+            or metadata(path) != expected
+        ):
+            raise ValueError("An imported APK is missing or changed. Verify content in Setup.")
+        paths.append(str(path))
+    if paths:
+        inspect_apks(paths)
+    return paths
+
+
 def open_game_activity(name, adb):
     with startup_step(
         f"The session is ready, but Android could not open Guardian Tales on {name}.",
@@ -299,7 +324,20 @@ class Session:
             with startup_step(
                 f"Could not check the installed game on {target[1]}.", "Refresh MuMu"
             ):
-                check_build(device)
+                try:
+                    check_build(device)
+                except SessionIssue as error:
+                    if (
+                        error.action != "Install APK files"
+                        or not (self.content / "installers").is_dir()
+                    ):
+                        raise
+                    packages = imported_apks(self.content)
+                    if not packages:
+                        raise
+                    status("Installing your imported APKs in MuMu…")
+                    install_apks(cli, target, packages)
+                    check_build(device)
             if self.bridge_record().get("active"):
                 raise SessionIssue(
                     "The previous MuMu session still needs restoration.", "Restore MuMu"

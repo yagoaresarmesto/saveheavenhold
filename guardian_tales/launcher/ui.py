@@ -42,6 +42,7 @@ from guardian_tales.launcher.setup import (
     export_account,
     import_account,
     install_content,
+    install_dump,
     retry_content,
 )
 from guardian_tales.runtime.state_lock import StateLock
@@ -299,7 +300,7 @@ class Launcher:
         self.setup_heading = self.text(intro, "Set up your launcher", 23, FG, True)
         self.setup_heading.pack(anchor="w")
         self.setup_hint = self.text(
-            intro, "Choose the Drive folder with your content pack and account ZIP.", 10, MUTED
+            intro, "Select your game dump and APKs, then import your account ZIP.", 10, MUTED
         )
         self.setup_hint.pack(anchor="w", pady=(1, 0))
         self.drive_button = self.button(
@@ -327,6 +328,9 @@ class Launcher:
                 self.emulator_state = self.text(detail, "", 10, MUTED)
                 self.emulator_state.pack(anchor="w")
             if var is self.pack_state:
+                self.dump_button = self.button(
+                    row, "Select game folder", self.pick_dump, style="Main"
+                )
                 self.content_button = self.button(row, "Select manifest", self.pick_content)
                 self.verify_button = self.button(row, "Verify content", self.verify)
                 self.retry_button = self.button(
@@ -423,8 +427,23 @@ class Launcher:
             content = None
             self.pack_state.set("Incomplete installation")
         else:
+            missing = 0
+            if content:
+                try:
+                    report = json.loads(
+                        (self.session.content / "import-report.json").read_text(encoding="utf-8")
+                    )
+                    missing = len(report.get("missing_optional_resources", []))
+                except (OSError, ValueError, TypeError):
+                    pass
             self.pack_state.set(
-                "Verified · ready to finish" if pending else content or "Waiting for content"
+                "Verified · ready to finish"
+                if pending
+                else (
+                    f"{content} · {missing} optional files missing"
+                    if missing
+                    else content or "Waiting for content"
+                )
             )
         saved = (self.session.state / "server.sqlite3").is_file()
         self.save_state.set("Working copy ready" if saved else "Waiting for a save")
@@ -448,7 +467,7 @@ class Launcher:
             text=(
                 "Manage your local files and emulator."
                 if ready
-                else "Choose the Drive folder with your content pack and account ZIP."
+                else "Select your game dump and APKs, then import your account ZIP."
             )
         )
         self.emulator_state.configure(
@@ -495,7 +514,12 @@ class Launcher:
         self.status_label.configure(text=f"●  {state}", style=f"{tone}.Status.TLabel")
         for widget in self.actions:
             widget["state"] = "disabled" if self.busy or running else "normal"
-        for button in (self.retry_button, self.content_button, self.verify_button):
+        for button in (
+            self.retry_button,
+            self.dump_button,
+            self.content_button,
+            self.verify_button,
+        ):
             button.pack_forget()
         if pending:
             self.retry_button.pack(side="right")
@@ -503,6 +527,7 @@ class Launcher:
             self.verify_button.pack(side="right")
         else:
             self.content_button.pack(side="right")
+            self.dump_button.pack(side="right", padx=(0, 8))
         if self.session.state.exists():
             self.save_button.pack_forget()
         else:
@@ -659,6 +684,35 @@ class Launcher:
                 lambda _: self.files_status.set("Content verified."),
                 notice=self.files_status,
             )
+
+    def pick_dump(self):
+        folder = filedialog.askdirectory(title="Select the dumped game folder")
+        if not folder:
+            return
+        paths = filedialog.askopenfilenames(
+            title="Select base.apk AND its splits, or one complete APKS archive",
+            initialdir=str(Path(folder) / "apk") if (Path(folder) / "apk").is_dir() else folder,
+            filetypes=[("Android game packages", ("*.apk", "*.apks"))],
+        )
+        if not paths:
+            return
+
+        def finished(report):
+            missing = len(report.get("missing_optional_resources", []))
+            self.files_status.set(
+                f"Installed. {missing} optional resources were absent; see import-report.json in the data folder."
+                if missing
+                else "Game dump and APKs verified and installed."
+            )
+
+        self.task(
+            "Preparing your dump and APKs. This may take several minutes…",
+            lambda: install_dump(
+                folder, paths, self.session.content, progress=self.report_progress
+            ),
+            finished,
+            notice=self.files_status,
+        )
 
     def pick_save(self):
         path = filedialog.askopenfilename(

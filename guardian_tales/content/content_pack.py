@@ -60,6 +60,9 @@ REFERENCES = (
     "weapon_enhance_debug_catalog.json",
     "weapon_limit_break_mock_catalog.json",
     "weapon_option_mock_catalog.json",
+    "story_handles.json",
+    "story_map_events.json",
+    "standalone_story_maps.json",
 )
 CORE_REFERENCES = set(REFERENCES[:4])
 RESOURCE_PREFIXES = (
@@ -406,6 +409,17 @@ def check(output, manifest=None, *, progress=None):
                     "Imported content is missing or differs from its manifest: " + prefix + name
                 )
             verified()
+    for name, expected in manifest.get("installers", {}).items():
+        path = output / "installers" / name
+        if (
+            Path(name).name != name
+            or not name.endswith(".apk")
+            or not path.is_file()
+            or path.is_symlink()
+            or not path.resolve().is_relative_to(output)
+            or metadata(path) != expected
+        ):
+            raise ValueError("An installed APK differs from its manifest")
     return {
         "result": "PASS",
         "content_id": manifest["content_id"],

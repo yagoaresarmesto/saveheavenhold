@@ -22,6 +22,39 @@ from guardian_tales.runtime.state_lock import StateLock
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
 class LauncherViewTests(unittest.TestCase):
+    def test_game_folder_picker_passes_both_inputs_to_the_importer(self):
+        import tkinter as tk
+
+        from guardian_tales.launcher.ui import Launcher
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(Launcher, "detect"):
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                ui = Launcher(root, Path(temp))
+                self.assertEqual(ui.dump_button.winfo_manager(), "pack")
+                with (
+                    patch("guardian_tales.launcher.ui.filedialog.askdirectory", return_value=temp),
+                    patch(
+                        "guardian_tales.launcher.ui.filedialog.askopenfilenames",
+                        return_value=("base.apk", "split.apk"),
+                    ),
+                    patch.object(ui, "task") as task,
+                    patch("guardian_tales.launcher.ui.install_dump") as install,
+                ):
+                    ui.pick_dump()
+                    task.call_args.args[1]()
+                    install.assert_called_once_with(
+                        temp,
+                        ("base.apk", "split.apk"),
+                        ui.session.content,
+                        progress=ui.report_progress,
+                    )
+            finally:
+                for event in root.tk.splitlist(root.tk.call("after", "info")):
+                    root.after_cancel(event)
+                root.destroy()
+
     def test_setup_switches_to_play_only_after_files_and_account_are_ready(self):
         import tkinter as tk
 
@@ -464,6 +497,22 @@ class LauncherPlayTests(unittest.TestCase):
 
     def play(self):
         self.session.start(self.cli, self.target, self.status, launch_game=True)
+
+    def test_missing_game_installs_the_imported_apk_set_before_starting(self):
+        (self.session.content / "installers").mkdir(parents=True)
+        packages = ["copied-base.apk", "copied-split.apk"]
+        with (
+            patch.object(
+                sessions,
+                "check_build",
+                side_effect=[SessionIssue("Missing", "Install APK files"), None],
+            ),
+            patch.object(sessions, "imported_apks", return_value=packages),
+            patch.object(sessions, "install_apks") as install,
+        ):
+            self.session.start(self.cli, self.target, self.status)
+        install.assert_called_once_with(self.cli, self.target, packages)
+        self.assertIn("game", self.session.workers)
 
     def test_play_opens_only_the_selected_package_after_readiness(self):
         def adb(*args):

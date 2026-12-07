@@ -9,7 +9,7 @@
   },
   "content": {
     "description": "Reference data, content packs, archives and catalog contracts",
-    "modules": ["content.test_reference", "content.test_content_pack", "content.test_ondemand_archives", "content.test_quest_catalog", "content.test_tutorial_catalog", "content.test_nickname_static", "content.test_kamazone", "content.test_kamazone_legacy", "content.test_kamazone_practice", "content.test_kamazone_run", "content.test_kamazone_battle", "content.test_kamazone_shop", "content.test_kamazone_shelter", "content.test_kamazone_conclude", "content.test_kamazone_aids", "content.test_kamazone_playthrough", "content.test_kamazone_events", "content.test_kamazone_loot"]
+    "modules": ["content.test_dump_import", "content.test_reference", "content.test_content_pack", "content.test_ondemand_archives", "content.test_quest_catalog", "content.test_tutorial_catalog", "content.test_nickname_static", "content.test_kamazone", "content.test_kamazone_legacy", "content.test_kamazone_practice", "content.test_kamazone_run", "content.test_kamazone_battle", "content.test_kamazone_shop", "content.test_kamazone_shelter", "content.test_kamazone_conclude", "content.test_kamazone_aids", "content.test_kamazone_playthrough", "content.test_kamazone_events", "content.test_kamazone_loot"]
   },
   "campaign": {
     "description": "Story entry, stage progress, completion and play menus",
