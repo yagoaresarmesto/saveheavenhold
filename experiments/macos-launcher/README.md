@@ -2,7 +2,15 @@
 
 This experimental build runs the local server and web panel on your Mac and tests a dedicated MuMuPlayer Pro Android instance. The Windows launcher has its own update channel.
 
-## First test
+## Play with an existing project
+
+When the backend, content CDN and Mac game bridge are already active for a source checkout, select its Android instance in **Play**. The launcher recognizes the project at `~/PycharmProjects/guardian-tales-local-server` when it contains a Mac play-session record. For another location choose **Session destination → Use running project…** and select the project folder. Its name appears below the selected destination. **Play** verifies the project services, imported account and instance before opening Guardian Tales. Choose **Guest** inside the game to use the project's save.
+
+The project owns these services. **Disconnect** or closing the launcher leaves the session running in PyCharm. An inactive project bridge is reported before the game opens. **Session destination → Use launcher profile** switches back to the standalone preview.
+
+**Refresh MuMu** lists the instances MuMu knows, including newly created ones. In the destination menu, choose the name and current ADB address of a running instance, or **Open** beside a stopped instance to boot it. When a project session is active, Play checks that its bridge belongs to the selected Android installation. A later project session can use a different installation.
+
+## First standalone test
 
 1. Download the **SaveHeavenhold-macOS-arm64-preview** artifact from the successful [macOS launcher preview workflow](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/macos-launcher-preview.yml?query=branch%3Aexperiment%2Fmacos-launcher). Sign in to GitHub to download an Actions artifact. Extract the artifact and the application ZIP inside it. Open **SaveHeavenhold Preview.app** on an Apple Silicon Mac running macOS 13 or later. This test build uses an ad-hoc signature and has not been notarized. [Apple's guidance for opening a trusted app](https://support.apple.com/en-us/102445)
 2. In **Setup → Choose Drive folder**, select the directory containing `content-manifest.json`, the original content ZIP parts and one `guardian-tales-save-import-*.zip`. The launcher opens **Play** when the game files and account are ready. **Server only → Start local session → Open web panel** tests the imported account without an emulator. Choose **Stop session** when finished.

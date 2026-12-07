@@ -422,7 +422,7 @@ class Launcher:
             )
         saved = (self.session.state / "server.sqlite3").is_file()
         self.save_state.set("Working copy ready" if saved else "Waiting for a save")
-        running = bool(self.session.workers)
+        running = bool(self.session.workers or self.session.game_device)
         if running and saved:
             self.save_state.set("Stop the session to export your save")
         ready = bool(content and saved and not pending)
@@ -615,7 +615,7 @@ class Launcher:
                 self.root.destroy()
                 return
             self.render()
-        if self.session.panel_port and not self.busy:
+        if (self.session.panel_port or self.session.game_device) and not self.busy:
             try:
                 self.session.ensure_alive()
             except SessionIssue as error:

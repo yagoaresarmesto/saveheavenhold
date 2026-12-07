@@ -9,6 +9,7 @@ import tempfile
 import time
 import tkinter as tk
 from pathlib import Path
+from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -123,6 +124,103 @@ def check_play_button(preview):
         assert not preview.connection_label.winfo_manager()
 
 
+def check_project_session(preview, folder):
+    from session import SessionIssue
+
+    check = TestCase()
+    session = preview.session
+    proj = folder / "existing-project"
+    record = proj / "local/mac-play-session/session.json"
+    record.parent.mkdir(parents=True)
+    preview.set_project(proj)
+    with check.assertRaisesRegex(ValueError, "inactive"):
+        session.attach_project(proj, "adb", "127.0.0.1:16448")
+    bridge = {
+        "active": True,
+        "ready": True,
+        "identity": ["mumu-mac", "device-a"],
+        "cdn_port": 18081,
+    }
+    record.write_text(json.dumps(bridge))
+    with (
+        patch("session.active_services") as leases,
+        patch.object(
+            session,
+            "backend_health",
+            return_value={"imported_account": True, "counters": {"handshakes": 4}},
+        ),
+        patch("session.HTTPConnection") as http,
+        patch("session.LocalDevice") as device_class,
+        patch.object(session, "spawn") as spawn,
+    ):
+        leases.side_effect = lambda kind, scope: (
+            [(10100, "a", folder / "game.ready")]
+            if kind == "game" and scope == proj / "local/state/server.sqlite3"
+            else (
+                [(18081, "b", folder / "cdn.ready")]
+                if kind == "cdn" and scope == proj / "local/client-data"
+                else []
+            )
+        )
+        response = http.return_value.getresponse.return_value
+        response.status = 200
+        response.getheader.return_value = "32"
+        device = device_class.return_value
+        device.identity.return_value = "other"
+        with check.assertRaisesRegex(ValueError, "Select the MuMu instance"):
+            session.attach_project(proj, "adb", "127.0.0.1:16448")
+        for identity in ("device-a", "new-device-b"):
+            bridge["identity"][1] = identity
+            record.write_text(json.dumps(bridge))
+            device.identity.return_value = identity
+            session.attach_project(proj, "adb", "127.0.0.1:16448")
+            session.ensure_alive()
+            assert session.game_device is device and session.initial_handshakes == 4
+            preview.render()
+            assert str(preview.stop_button.cget("text")) == "Disconnect"
+            assert preview.selector.instate(["disabled"])
+            preview.stop_button.invoke()
+            assert session.project is None and session.game_device is None
+            assert json.loads(record.read_text()) == bridge
+        session.attach_project(proj, "adb", "127.0.0.1:16448")
+        record.write_text(json.dumps({"active": False}))
+        with check.assertRaisesRegex(SessionIssue, "ended"):
+            session.ensure_alive()
+        session.stop()
+        spawn.assert_not_called()
+    preview.set_project(None)
+
+
+def check_instance_list(folder):
+    from session import mumu_instances, open_instance
+
+    app = folder / "test-mumu.app"
+    tool = app / "Contents/MacOS/mumutool"
+    tool.parent.mkdir(parents=True)
+    tool.touch()
+    rows = [
+        {"index": 4, "name": "New", "bundle_path": "/new", "state": "stopped"},
+        {"index": 2, "name": "Original", "bundle_path": "/original", "adb_port": 16448},
+    ]
+    with patch(
+        "session.subprocess.check_output",
+        return_value=json.dumps({"errcode": 0, "return": {"results": rows}}),
+    ):
+        assert mumu_instances(app) == [
+            (2, "Original", "/original", "127.0.0.1:16448"),
+            (4, "New", "/new", None),
+        ]
+    with patch("session.mumu_instances") as discover, patch("session.subprocess.run") as run:
+        discover.side_effect = [[(4, "New", "/new", None)], [(4, "New", "/new", "127.0.0.1:27400")]]
+        assert open_instance(app, 4, "/new") == "127.0.0.1:27400"
+        assert run.call_args.args[0] == [tool, "open", "4"]
+        run.reset_mock()
+        discover.side_effect = [[(4, "Replacement", "/elsewhere", None)]]
+        with TestCase().assertRaisesRegex(ValueError, "changed"):
+            open_instance(app, 4, "/new")
+        run.assert_not_called()
+
+
 def main():
     app = Path(sys.argv[1]).resolve()
     resources = app / "Contents/Resources"
@@ -168,6 +266,7 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         check_apks_install(folder)
+        check_instance_list(folder)
         system_apps = folder / "Applications"
         user_apps = folder / "User" / "Applications"
         (system_apps / "MuMuPlayer.app").mkdir(parents=True)
@@ -182,6 +281,7 @@ def main():
         root = tk.Tk()
         try:
             root.withdraw()
+            (folder / "preview-settings.json").write_text(json.dumps({"project": ""}))
             with patch.object(Preview, "detect"):
                 preview = Preview(root, folder)
             root.update()
@@ -190,6 +290,7 @@ def main():
             preview.select_target()
             assert preview.platform.cget("text") == "MuMuPlayer Pro · 127.0.0.1:16448"
             assert preview.start_button.cget("text") == "Play"
+            check_project_session(preview, folder)
             # Exercise each worker via the packaged interpreter and a private empty account.
             for path in (preview.session.state, preview.session.content / "reference"):
                 path.mkdir(parents=True)

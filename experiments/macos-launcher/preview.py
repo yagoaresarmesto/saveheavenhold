@@ -11,7 +11,16 @@ from http.client import HTTPException
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
-from session import MacSession, default_mumu_app, endpoint, endpoints, install_game, mumu_adb
+from session import (
+    MacSession,
+    default_mumu_app,
+    endpoint,
+    endpoints,
+    install_game,
+    mumu_adb,
+    mumu_instances,
+    open_instance,
+)
 
 from guardian_tales.launcher.appearance import MUTED
 from guardian_tales.launcher.ui import HOST, Launcher
@@ -23,14 +32,24 @@ class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.2 · Apple Silicon"
+    version_label = "macOS preview 0.3 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
         self.observations = queue.SimpleQueue()
+        self.instances = []
         super().__init__(root, profile)
+        if self.project_path and self.selection():
+            self.tabs.select(self.play_page)
 
     def initial_cli(self):
+        project = self.settings.get("project")
+        if project is None:
+            candidate = Path.home() / "PycharmProjects/guardian-tales-local-server"
+            project = (
+                candidate if (candidate / "local/mac-play-session/session.json").is_file() else None
+            )
+        self.project_path = Path(project) if project else None
         app = Path(self.settings.get("app") or "/Applications/MuMuPlayer Pro.app")
         if not app.is_dir():
             app = default_mumu_app((Path("/Applications"), Path.home() / "Applications"))
@@ -41,10 +60,17 @@ class Preview(Launcher):
             return app / "Contents/MacOS/adb"
 
     def platform_description(self, target):
+        if self.project_path:
+            return f"{self.project_path.name} · {target[0]}"
         return f"MuMuPlayer Pro · {target[0]}"
 
     def open_folder(self):
-        subprocess.Popen(["open", self.session.profile])
+        folder = (
+            self.project_path / "local"
+            if self.project_path and self.selection()
+            else self.session.profile
+        )
+        subprocess.Popen(["open", folder])
 
     def open_log(self, path):
         subprocess.Popen(["open", "-t", path])
@@ -76,14 +102,49 @@ class Preview(Launcher):
 
     def render(self):
         super().render()
-        if self.selection() and not self.session.workers:
+        attached = self.session.project is not None
+        self.stop_button.configure(text="Disconnect" if attached else "Stop session")
+        if self.selection() and not self.session.workers and not attached:
             self.check_button.pack(side="left", padx=(6, 0))
         else:
             self.check_button.pack_forget()
         if not self.session.game_device:
             self.connection_label.pack_forget()
+        if self.project_path and self.selection():
+            self.setup_hint.configure(
+                text="These setup controls manage the standalone launcher profile."
+            )
+            self.recover.pack_forget()
+            self.files_ready.configure(text="Content from project")
+            self.account_ready.configure(text="Save from project")
+            if not self.busy and not self.session.workers and not attached:
+                self.start_button.state(["!disabled"])
+                self.status_label.configure(text="●  Project session", style="Busy.Status.TLabel")
+        if attached:
+            self.open_button.pack_forget()
+            self.status_label.configure(text="●  Project connected", style="Ready.Status.TLabel")
+
+    def set_project(self, project):
+        self.project_path = project
+        self.settings["project"] = str(project) if project else ""
+        self.remember()
+        self.play_status.clear()
+        self.render()
+
+    def pick_project(self):
+        directory = filedialog.askdirectory(parent=self.root, title="Choose local server project")
+        if directory:
+            project = Path(directory)
+            if not (project / "local/state/server.sqlite3").is_file():
+                self.play_status.set(
+                    "Choose the project containing local/state/server.sqlite3.", warning=True
+                )
+                return
+            self.set_project(project)
 
     def show_targets(self, rows, preferred):
+        labels = {serial: name for _, name, _, serial in self.instances if serial}
+        rows = list(dict.fromkeys([*rows, *labels]))
         self.choices = {HOST: None}
         self.offline.clear()
         if preferred != HOST and preferred not in rows:
@@ -92,16 +153,39 @@ class Preview(Launcher):
         self.target_menu.delete(0, "end")
         for key in [HOST, *rows]:
             if key != HOST:
-                self.choices[key] = (key, "MuMuPlayer Pro")
+                self.choices[key] = (key, labels.get(key, "MuMuPlayer Pro"))
             self.target_menu.add_radiobutton(
-                label=key,
+                label=f"{labels[key]} · {key}" if key in labels else key,
                 value=key,
                 variable=self.target,
                 command=self.select_target,
             )
+        for index, name, bundle, serial in self.instances:
+            if not serial:
+                self.target_menu.add_command(
+                    label=f"Open {name}…",
+                    command=lambda i=index, b=bundle: self.boot_instance(i, b),
+                )
         self.target_menu.add_separator()
         self.target_menu.add_command(label="Enter ADB port…", command=self.enter_port)
+        self.target_menu.add_separator()
+        self.target_menu.add_command(label="Use running project…", command=self.pick_project)
+        self.target_menu.add_command(
+            label="Use launcher profile", command=lambda: self.set_project(None)
+        )
         self.target.set(preferred)
+
+    def boot_instance(self, index, bundle):
+        def boot():
+            serial = open_instance(self.app, index, bundle)
+            return serial, mumu_instances(self.app)
+
+        def opened(result):
+            serial, self.instances = result
+            self.show_targets([serial], serial)
+            self.select_target()
+
+        self.task("Opening the selected MuMu instance…", boot, opened)
 
     def detect(self, notice=None):
         self.cli = self.initial_cli()
@@ -116,16 +200,43 @@ class Preview(Launcher):
         if not self.cli.is_file():
             return
 
-        def found(rows):
+        def discover():
+            try:
+                native = mumu_instances(self.app)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                native = []
+            try:
+                connected = endpoints(self.cli)
+            except (OSError, subprocess.SubprocessError):
+                if not native:
+                    raise
+                connected = []
+            return connected, native
+
+        def found(result):
+            rows, self.instances = result
+            rows = list(
+                dict.fromkeys([*rows, *(serial for _, _, _, serial in self.instances if serial)])
+            )
             select = preferred
-            if len(rows) == 1 and preferred == HOST and "target" not in self.settings:
+            saved_bundle = self.settings.get("mumu_bundle")
+            if saved_bundle and self.instances:
+                select = next(
+                    (
+                        serial or HOST
+                        for _, _, bundle, serial in self.instances
+                        if bundle == saved_bundle
+                    ),
+                    HOST,
+                )
+            elif len(rows) == 1 and preferred == HOST and "target" not in self.settings:
                 select = rows[0]
             self.show_targets(rows, select)
 
         notice = (
             self.mumu_status if self.tabs.select() == str(self.setup_page) else self.play_status
         )
-        self.task("Finding MuMu instances…", lambda: endpoints(self.cli), found, notice=notice)
+        self.task("Finding MuMu instances…", discover, found, notice=notice)
 
     def enter_port(self):
         value = simpledialog.askstring(
@@ -146,8 +257,13 @@ class Preview(Launcher):
         self.select_target()
 
     def select_target(self, event=None):
+        self.settings.pop("mumu_bundle", None)
         if self.selection():
             self.settings["serial"] = self.selection()[0]
+            for _, _, bundle, serial in self.instances:
+                if serial == self.selection()[0]:
+                    self.settings["mumu_bundle"] = bundle
+                    break
         super().select_target(event)
 
     def check(self):
@@ -188,6 +304,20 @@ class Preview(Launcher):
         if not target:
             return super().start()
         serial = target[0]
+        if self.project_path:
+            project = self.project_path
+            self.select_target()
+
+            def connect():
+                self.session.attach_project(project, mumu_adb(self.app), serial)
+                self.report("Opening Guardian Tales on the project's instance…")
+                self.session.open_game()
+                return (
+                    f"Guardian Tales opened on {serial}. Choose Guest to load the project's save."
+                )
+
+            self.task("Checking the running project session…", connect)
+            return
         if self.settings.get("confirmed") != serial:
             if not messagebox.askokcancel(
                 "Play on MuMu",
@@ -206,6 +336,19 @@ class Preview(Launcher):
             return f"Guardian Tales opened on {serial}."
 
         self.task("Starting local MuMu session…", play)
+
+    def stop(self):
+        if self.session.project:
+            self.session.stop()
+            self.render()
+            self.play_status.set("Disconnected. PyCharm owns the project session.")
+        else:
+            super().stop()
+
+    def close(self):
+        if self.session.project and not self.busy:
+            self.session.stop()
+        super().close()
 
     def observe_connection(self, device, baseline):
         # The server retains counters between runs. Count only handshakes after this bridge started.
