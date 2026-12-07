@@ -1,0 +1,41 @@
+name: macOS launcher preview
+on:
+  push:
+    branches: [experiment/macos-launcher]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experiment/macos-launcher'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Build Apple Silicon application
+        run: bash experiments/macos-launcher/build.sh "$RUNNER_TEMP/mac-preview"
+      - name: Test relocated application and portable dependencies
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir "fresh install"
+          ditto -x -k mac-preview/SaveHeavenhold-macOS-arm64-preview.zip "fresh install"
+          cd "fresh install/SaveHeavenhold Preview.app"
+          plutil -lint Contents/Info.plist
+          codesign --verify .
+          export PATH="$PWD/Contents/Resources/tools:/usr/bin:/bin"
+          export PYTHONDONTWRITEBYTECODE=1
+          Contents/Resources/runtime/bin/python3.11 -B "$GITHUB_WORKSPACE/experiments/macos-launcher/smoke.py" "$PWD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaveHeavenhold-macOS-arm64-preview
+          path: ${{ runner.temp }}/mac-preview/SaveHeavenhold-macOS-arm64-preview.zip
+          if-no-files-found: error
