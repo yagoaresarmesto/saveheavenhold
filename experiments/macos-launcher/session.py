@@ -11,7 +11,6 @@ from pathlib import Path
 
 from guardian_tales.launcher.session import (
     Session,
-    SessionIssue,
     apk_files,
     open_game_activity,
     require_free_ports,
@@ -71,22 +70,39 @@ def endpoint(value):
     return local_serial(value)
 
 
+def mumu_command(tool, *args, timeout):
+    reply = subprocess.run([tool, *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        result = json.loads(reply.stdout)
+    except ValueError:
+        detail = (reply.stderr.strip() or reply.stdout.strip()).splitlines()
+        raise ValueError(f"MuMu {args[0]}: {detail[0] if detail else 'no response'}") from None
+    if reply.returncode or result.get("errcode") != 0:
+        raise ValueError(f"MuMu {args[0]}: {result.get('message') or 'operation failed'}")
+    return result.get("return")
+
+
 def mumu_instances(app):
     tool = Path(app) / "Contents/MacOS/mumutool"
     if not tool.is_file():
         return []
-    output = subprocess.check_output([tool, "info", "all"], text=True, timeout=10)
-    result = json.loads(output)
-    if result.get("errcode") != 0:
-        raise ValueError("MuMu could not list its instances.")
+    result = mumu_command(tool, "info", "all", timeout=10)
     rows = []
-    for row in result["return"]["results"]:
+    for row in result["results"]:
         if type(row.get("index")) is not int or not row.get("name") or not row.get("bundle_path"):
             continue
         port = row.get("adb_port")
         serial = f"127.0.0.1:{port}" if type(port) is int and 1024 <= port <= 65535 else None
         rows.append((row["index"], row["name"], row["bundle_path"], serial))
     return sorted(rows)
+
+
+def create_instance(app):
+    tool = Path(app) / "Contents/MacOS/mumutool"
+    row = mumu_command(tool, "create", "--type", "phone", timeout=180)
+    if not isinstance(row, dict) or type(row.get("index")) is not int or not row.get("bundle_path"):
+        raise ValueError("Refresh MuMu and select the new instance by name.")
+    return row["index"], row["bundle_path"]
 
 
 def open_instance(app, index, bundle):
@@ -101,7 +117,7 @@ def open_instance(app, index, bundle):
     row = locate()
     if row[3]:
         return row[3]
-    subprocess.run([tool, "open", str(index)], check=True, capture_output=True, timeout=30)
+    mumu_command(tool, "open", str(index), timeout=30)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         row = locate()
@@ -111,10 +127,28 @@ def open_instance(app, index, bundle):
     raise ValueError("MuMu has not reported an ADB address. Wait for Android and refresh MuMu.")
 
 
-def install_game(adb, serial, selection):
-    device = LocalDevice(adb, serial)
+def ready_device(adb, serial):
+    deadline = time.monotonic() + 90
+    last_error = "Android is still starting."
+    while time.monotonic() < deadline:
+        try:
+            device = LocalDevice(adb, serial)
+            if device.call("shell", "getprop", "sys.boot_completed").strip() == b"1":
+                return device
+        except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            last_error = str(error)
+        time.sleep(1)
+    raise ValueError(f"Android at {serial} is unavailable. {last_error}")
+
+
+def game_installed(device):
     installed = device.call("shell", "pm", "list", "packages", "--user", "current", PACKAGE)
-    if f"package:{PACKAGE}".encode() in installed.splitlines():
+    return f"package:{PACKAGE}".encode() in installed.splitlines()
+
+
+def install_game(adb, serial, selection, *, device=None):
+    device = device or LocalDevice(adb, serial)
+    if game_installed(device):
         device.inspect()
         return "Guardian Tales 3.57.0 (431) is already installed."
     if isinstance(selection, (str, os.PathLike)):
@@ -136,102 +170,14 @@ def install_game(adb, serial, selection):
 class MacSession(Session):
     """Reuse the host services, worker lifecycle and Mac-only forwarding contract."""
 
-    project = None
-
-    def project_bridge(self, project):
-        state = project / "local/mac-play-session/session.json"
-        if not state.is_file():
-            return {}
-        return json.loads(state.read_text(encoding="utf-8"))
-
-    def attach_project(self, project, adb, serial):
-        if self.workers or self.game_device:
-            raise ValueError("Disconnect the current session first.")
-        local = project / "local"
-        bridge = self.project_bridge(project)
-        if not bridge.get("active") or not bridge.get("ready"):
-            raise ValueError(
-                f"The bridge in {project.name} is inactive. A running project session is required."
-            )
-        port = bridge.get("cdn_port")
-        if type(port) is not int or not 1 <= port <= 65535:
-            raise ValueError("The project bridge did not report a valid CDN port.")
-        services = (
-            ("game", local / "state/server.sqlite3", 10100),
-            ("cdn", local / "client-data", port),
-        )
-        leases = []
-        for kind, scope, expected in services:
-            match = next(
-                (
-                    marker
-                    for number, _, marker in active_services(kind, scope)
-                    if number == expected
-                ),
-                None,
-            )
-            if match is None:
-                raise ValueError(
-                    f"The {kind} service for {project.name} is offline on port {expected}."
-                )
-            leases.append((kind, scope, match))
-        health = self.backend_health()
-        if not health.get("imported_account"):
-            raise ValueError("The running project backend has no imported account.")
-        cdn = HTTPConnection("127.0.0.1", port, timeout=3)
-        try:
-            cdn.request("HEAD", "/master-global-v3.57.0/Android.index")
-            response = cdn.getresponse()
-            if response.status != 200 or int(response.getheader("Content-Length", "0")) <= 0:
-                raise ValueError("The project CDN did not serve the Android content index.")
-        finally:
-            cdn.close()
-        device = LocalDevice(adb, serial)
-        device.inspect()
-        if bridge.get("identity") != ["mumu-mac", device.identity()]:
-            raise ValueError("Select the MuMu instance attached to this project's bridge.")
-        device.check_health()
-        self.initial_handshakes = int(health["counters"].get("handshakes", 0))
-        self.project_leases = leases
-        self.project_identity = bridge["identity"]
-        self.next_project_check = 0
-        self.project = project
-        self.game_device = device
-
-    def ensure_alive(self):
-        super().ensure_alive()
-        if self.project and time.monotonic() >= self.next_project_check:
-            self.next_project_check = time.monotonic() + 2
-            try:
-                record = self.project_bridge(self.project)
-                ready = (
-                    record.get("active")
-                    and record.get("ready")
-                    and record.get("identity") == self.project_identity
-                )
-            except (OSError, ValueError):
-                ready = False
-            if not ready or not all(
-                any(live == marker for _, _, live in active_services(kind, scope))
-                for kind, scope, marker in self.project_leases
-            ):
-                raise SessionIssue("The external project session ended.", "Retry")
-
-    def stop(self):
-        if self.project:
-            self.project = None
-            self.game_device = None
-            return
-        super().stop()
-
-    def start_mumu(self, adb, serial, status):
+    def start_mumu(self, adb, serial, status, *, device=None):
         if self.workers:
             raise ValueError("Stop the current session first.")
         if self.recovery.exists():
             raise ValueError("Restore the previous connection on the original instance first.")
         if not content_status(self.content) or not (self.state / "server.sqlite3").is_file():
             raise ValueError("Import the content pack and account in Setup first.")
-        device = LocalDevice(adb, serial)
+        device = device or LocalDevice(adb, serial)
         device.inspect()
         require_free_ports((10100, 10500, 17657, 17658, 18081))
         self.prepare_cert()

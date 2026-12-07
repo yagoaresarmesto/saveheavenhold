@@ -96,24 +96,53 @@ def check_play_button(preview):
     with (
         patch("preview.mumu_adb", return_value="adb"),
         patch("preview.messagebox.askokcancel", return_value=True),
+        patch("preview.messagebox.askyesno", return_value=True),
+        patch("preview.filedialog.askopenfilenames") as choose,
+        patch("preview.ready_device") as ready,
+        patch("preview.game_installed", return_value=False) as installed,
+        patch("preview.install_game") as install,
         patch.object(preview.session, "start_mumu") as start,
-        patch("session.LocalDevice") as device_type,
         patch.object(preview.session, "handshake_count", return_value=6) as count,
     ):
-        device = device_type.return_value
+        device = ready.return_value
         device.serial = "127.0.0.1:16448"
+        device.identity.return_value = "device-a"
         component = f"{PACKAGE}/.Game"
-        device.call.side_effect = [(component + "\n").encode(), b"Status: ok\n"]
 
-        def ready(adb, serial, report):
+        def services(adb, serial, report, *, device):
             assert adb == "adb" and serial == device.serial
             preview.session.initial_handshakes = 6
             preview.session.game_device = device
             preview.session.panel_port = 17658
 
-        start.side_effect = ready
+        start.side_effect = services
+        choose.return_value = ()
+        preview.start_button.invoke()
+        wait_for(lambda: not preview.busy)
+        assert "cancelled" in preview.play_status.label.cget("text")
+        start.assert_not_called()
+        install.assert_not_called()
+
+        choose.return_value = ("game.apks",)
+        device.identity.side_effect = ["device-a", "device-b"]
+        preview.start_button.invoke()
+        wait_for(lambda: not preview.busy)
+        assert "instance changed" in preview.play_status.label.cget("text")
+        install.assert_not_called()
+        start.assert_not_called()
+
+        device.identity.side_effect = None
+        install.side_effect = ValueError("Invalid game file")
+        preview.start_button.invoke()
+        wait_for(lambda: not preview.busy)
+        assert "Invalid game file" in preview.play_status.label.cget("text")
+        start.assert_not_called()
+        install.reset_mock(side_effect=True)
+
+        device.call.side_effect = [(component + "\n").encode(), b"Status: ok\n"]
         preview.start_button.invoke()
         wait_for(lambda: not preview.busy and device.call.call_count == 2)
+        install.assert_called_once_with("adb", device.serial, choose.return_value, device=device)
         assert device.call.call_args.args[-2:] == ("-n", component)
         assert "opened" in preview.play_status.label.cget("text")
         wait_for(lambda: "Waiting" in preview.connection_label.cget("text"))
@@ -123,76 +152,34 @@ def check_play_button(preview):
         preview.render()
         assert not preview.connection_label.winfo_manager()
 
+        choose.reset_mock()
+        installed.return_value = True
+        preview.apk.invoke()
+        wait_for(lambda: not preview.busy)
+        assert "verified on" in preview.play_status.label.cget("text")
+        device.inspect.assert_called_once_with()
+        choose.assert_not_called()
+        assert start.call_count == 1
 
-def check_project_session(preview, folder):
-    from session import SessionIssue
+        preview.instances = [(4, "Original", "/original", device.serial)]
+        with patch(
+            "preview.mumu_instances", return_value=[(5, "Replacement", "/new", device.serial)]
+        ):
+            preview.apk.invoke()
+            wait_for(lambda: not preview.busy)
+            assert "instance moved" in preview.play_status.label.cget("text")
+        preview.instances = []
 
-    check = TestCase()
-    session = preview.session
-    proj = folder / "existing-project"
-    record = proj / "local/mac-play-session/session.json"
-    record.parent.mkdir(parents=True)
-    preview.set_project(proj)
-    with check.assertRaisesRegex(ValueError, "inactive"):
-        session.attach_project(proj, "adb", "127.0.0.1:16448")
-    bridge = {
-        "active": True,
-        "ready": True,
-        "identity": ["mumu-mac", "device-a"],
-        "cdn_port": 18081,
-    }
-    record.write_text(json.dumps(bridge))
-    with (
-        patch("session.active_services") as leases,
-        patch.object(
-            session,
-            "backend_health",
-            return_value={"imported_account": True, "counters": {"handshakes": 4}},
-        ),
-        patch("session.HTTPConnection") as http,
-        patch("session.LocalDevice") as device_class,
-        patch.object(session, "spawn") as spawn,
-    ):
-        leases.side_effect = lambda kind, scope: (
-            [(10100, "a", folder / "game.ready")]
-            if kind == "game" and scope == proj / "local/state/server.sqlite3"
-            else (
-                [(18081, "b", folder / "cdn.ready")]
-                if kind == "cdn" and scope == proj / "local/client-data"
-                else []
-            )
-        )
-        response = http.return_value.getresponse.return_value
-        response.status = 200
-        response.getheader.return_value = "32"
-        device = device_class.return_value
-        device.identity.return_value = "other"
-        with check.assertRaisesRegex(ValueError, "Select the MuMu instance"):
-            session.attach_project(proj, "adb", "127.0.0.1:16448")
-        for identity in ("device-a", "new-device-b"):
-            bridge["identity"][1] = identity
-            record.write_text(json.dumps(bridge))
-            device.identity.return_value = identity
-            session.attach_project(proj, "adb", "127.0.0.1:16448")
-            session.ensure_alive()
-            assert session.game_device is device and session.initial_handshakes == 4
-            preview.render()
-            assert str(preview.stop_button.cget("text")) == "Disconnect"
-            assert preview.selector.instate(["disabled"])
-            preview.stop_button.invoke()
-            assert session.project is None and session.game_device is None
-            assert json.loads(record.read_text()) == bridge
-        session.attach_project(proj, "adb", "127.0.0.1:16448")
-        record.write_text(json.dumps({"active": False}))
-        with check.assertRaisesRegex(SessionIssue, "ended"):
-            session.ensure_alive()
-        session.stop()
-        spawn.assert_not_called()
-    preview.set_project(None)
+        device.inspect.side_effect = ValueError("Unsupported game version")
+        preview.start_button.invoke()
+        wait_for(lambda: not preview.busy)
+        assert "Unsupported game version" in preview.play_status.label.cget("text")
+        assert start.call_count == 1
+        choose.assert_not_called()
 
 
 def check_instance_list(folder):
-    from session import mumu_instances, open_instance
+    from session import create_instance, mumu_instances, open_instance, ready_device
 
     app = folder / "test-mumu.app"
     tool = app / "Contents/MacOS/mumutool"
@@ -202,15 +189,21 @@ def check_instance_list(folder):
         {"index": 4, "name": "New", "bundle_path": "/new", "state": "stopped"},
         {"index": 2, "name": "Original", "bundle_path": "/original", "adb_port": 16448},
     ]
+
+    def reply(payload, status=0):
+        return subprocess.CompletedProcess([], status, stdout=json.dumps(payload), stderr="")
+
     with patch(
-        "session.subprocess.check_output",
-        return_value=json.dumps({"errcode": 0, "return": {"results": rows}}),
+        "session.subprocess.run", return_value=reply({"errcode": 0, "return": {"results": rows}})
     ):
         assert mumu_instances(app) == [
             (2, "Original", "/original", "127.0.0.1:16448"),
             (4, "New", "/new", None),
         ]
-    with patch("session.mumu_instances") as discover, patch("session.subprocess.run") as run:
+    with (
+        patch("session.mumu_instances") as discover,
+        patch("session.subprocess.run", return_value=reply({"errcode": 0})) as run,
+    ):
         discover.side_effect = [[(4, "New", "/new", None)], [(4, "New", "/new", "127.0.0.1:27400")]]
         assert open_instance(app, 4, "/new") == "127.0.0.1:27400"
         assert run.call_args.args[0] == [tool, "open", "4"]
@@ -219,6 +212,22 @@ def check_instance_list(folder):
         with TestCase().assertRaisesRegex(ValueError, "changed"):
             open_instance(app, 4, "/new")
         run.assert_not_called()
+
+    with patch("session.subprocess.run") as run:
+        run.return_value = reply({"errcode": 0, "return": rows[0]})
+        assert create_instance(app) == (4, "/new")
+        assert run.call_args.args[0] == [tool, "create", "--type", "phone"]
+        run.return_value = reply({"errcode": 0, "return": {}})
+        with TestCase().assertRaisesRegex(ValueError, "select the new instance"):
+            create_instance(app)
+        run.return_value = reply({"errcode": 1, "message": "Out of disk space"})
+        with TestCase().assertRaisesRegex(ValueError, "Out of disk space"):
+            create_instance(app)
+
+    with patch("session.LocalDevice") as device, patch("session.time.sleep"):
+        device.return_value.call.side_effect = [RuntimeError("offline"), b"0", b"1"]
+        assert ready_device("adb", "127.0.0.1:16448") is device.return_value
+        assert device.call_count == 3
 
 
 def main():
@@ -281,7 +290,9 @@ def main():
         root = tk.Tk()
         try:
             root.withdraw()
-            (folder / "preview-settings.json").write_text(json.dumps({"project": ""}))
+            (folder / "preview-settings.json").write_text(
+                json.dumps({"project": str(folder / "absent-checkout")})
+            )
             with patch.object(Preview, "detect"):
                 preview = Preview(root, folder)
             root.update()
@@ -290,7 +301,7 @@ def main():
             preview.select_target()
             assert preview.platform.cget("text") == "MuMuPlayer Pro · 127.0.0.1:16448"
             assert preview.start_button.cget("text") == "Play"
-            check_project_session(preview, folder)
+            assert "project" not in preview.settings
             # Exercise each worker via the packaged interpreter and a private empty account.
             for path in (preview.session.state, preview.session.content / "reference"):
                 path.mkdir(parents=True)
@@ -302,6 +313,18 @@ def main():
             (preview.session.state / "server.sqlite3").touch()
             preview.render()
             assert preview.tabs.select() == str(preview.play_page)
+            preview.instances = [(4, "New", "/new", None)]
+            preview.show_targets([], "/new")
+            preview.select_target()
+            assert (
+                preview.selector.cget("text") == "New" and preview.settings["mumu_bundle"] == "/new"
+            )
+            with patch.object(preview, "boot_instance") as boot:
+                preview.start_button.invoke()
+                boot.assert_called_once_with(4, "/new", then=preview.start)
+            preview.instances = []
+            preview.show_targets(["127.0.0.1:16448"], "127.0.0.1:16448")
+            preview.select_target()
             check_play_button(preview)
             preview.session.spawn(
                 "game",

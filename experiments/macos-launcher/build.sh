@@ -17,7 +17,9 @@ source_python=$(uv python find --managed-python 3.11)
 runtime=$("$source_python" -c 'import sys; print(sys.base_prefix)')
 ditto "$runtime" "$res/runtime"
 python="$res/runtime/bin/python3.11"
-uv pip install --break-system-packages --python "$python" '.[panel-art,static-data,lobby-notice,hero-trials]' packaging certifi
+uv build --wheel --out-dir "$tmp/wheels"
+wheels=("$tmp"/wheels/*.whl)
+uv pip install --break-system-packages --python "$python" "${wheels[0]}[panel-art,static-data,lobby-notice,hero-trials]" packaging certifi
 ditto experiments/macos-launcher/preview.py "$res/preview.py"
 ditto experiments/macos-launcher/session.py "$res/session.py"
 cp LICENSE NOTICE "$res/"

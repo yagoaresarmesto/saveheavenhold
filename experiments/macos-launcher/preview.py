@@ -13,13 +13,16 @@ from tkinter import filedialog, messagebox, simpledialog
 
 from session import (
     MacSession,
+    create_instance,
     default_mumu_app,
     endpoint,
     endpoints,
+    game_installed,
     install_game,
     mumu_adb,
     mumu_instances,
     open_instance,
+    ready_device,
 )
 
 from guardian_tales.launcher.appearance import MUTED
@@ -32,24 +35,17 @@ class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.3 · Apple Silicon"
+    version_label = "macOS preview 0.4 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
         self.observations = queue.SimpleQueue()
         self.instances = []
+        self.stopped_targets = {}
         super().__init__(root, profile)
-        if self.project_path and self.selection():
-            self.tabs.select(self.play_page)
 
     def initial_cli(self):
-        project = self.settings.get("project")
-        if project is None:
-            candidate = Path.home() / "PycharmProjects/guardian-tales-local-server"
-            project = (
-                candidate if (candidate / "local/mac-play-session/session.json").is_file() else None
-            )
-        self.project_path = Path(project) if project else None
+        self.settings.pop("project", None)
         app = Path(self.settings.get("app") or "/Applications/MuMuPlayer Pro.app")
         if not app.is_dir():
             app = default_mumu_app((Path("/Applications"), Path.home() / "Applications"))
@@ -60,17 +56,12 @@ class Preview(Launcher):
             return app / "Contents/MacOS/adb"
 
     def platform_description(self, target):
-        if self.project_path:
-            return f"{self.project_path.name} · {target[0]}"
+        if target[0] in self.stopped_targets:
+            return "MuMuPlayer Pro · Play or Prepare instance will start Android"
         return f"MuMuPlayer Pro · {target[0]}"
 
     def open_folder(self):
-        folder = (
-            self.project_path / "local"
-            if self.project_path and self.selection()
-            else self.session.profile
-        )
-        subprocess.Popen(["open", folder])
+        subprocess.Popen(["open", self.session.profile])
 
     def open_log(self, path):
         subprocess.Popen(["open", "-t", path])
@@ -94,6 +85,7 @@ class Preview(Launcher):
 
     def build_play(self):
         super().build_play()
+        self.apk.configure(text="Prepare instance")
         self.check_button = self.button(
             self.apk.master, "Check instance", self.check, icon="device"
         )
@@ -102,52 +94,27 @@ class Preview(Launcher):
 
     def render(self):
         super().render()
-        attached = self.session.project is not None
-        self.stop_button.configure(text="Disconnect" if attached else "Stop session")
-        if self.selection() and not self.session.workers and not attached:
+        if (
+            self.selection()
+            and self.target.get() not in self.stopped_targets
+            and not self.session.workers
+        ):
+            self.check_button["state"] = "disabled" if self.busy else "normal"
             self.check_button.pack(side="left", padx=(6, 0))
         else:
             self.check_button.pack_forget()
         if not self.session.game_device:
             self.connection_label.pack_forget()
-        if self.project_path and self.selection():
-            self.setup_hint.configure(
-                text="These setup controls manage the standalone launcher profile."
-            )
-            self.recover.pack_forget()
-            self.files_ready.configure(text="Content from project")
-            self.account_ready.configure(text="Save from project")
-            if not self.busy and not self.session.workers and not attached:
-                self.start_button.state(["!disabled"])
-                self.status_label.configure(text="●  Project session", style="Busy.Status.TLabel")
-        if attached:
-            self.open_button.pack_forget()
-            self.status_label.configure(text="●  Project connected", style="Ready.Status.TLabel")
-
-    def set_project(self, project):
-        self.project_path = project
-        self.settings["project"] = str(project) if project else ""
-        self.remember()
-        self.play_status.clear()
-        self.render()
-
-    def pick_project(self):
-        directory = filedialog.askdirectory(parent=self.root, title="Choose local server project")
-        if directory:
-            project = Path(directory)
-            if not (project / "local/state/server.sqlite3").is_file():
-                self.play_status.set(
-                    "Choose the project containing local/state/server.sqlite3.", warning=True
-                )
-                return
-            self.set_project(project)
 
     def show_targets(self, rows, preferred):
+        self.stopped_targets = {
+            bundle: index for index, _, bundle, serial in self.instances if not serial
+        }
         labels = {serial: name for _, name, _, serial in self.instances if serial}
         rows = list(dict.fromkeys([*rows, *labels]))
         self.choices = {HOST: None}
         self.offline.clear()
-        if preferred != HOST and preferred not in rows:
+        if preferred != HOST and preferred not in rows and preferred not in self.stopped_targets:
             rows = [*rows, preferred]
             self.offline.add(preferred)
         self.target_menu.delete(0, "end")
@@ -162,30 +129,52 @@ class Preview(Launcher):
             )
         for index, name, bundle, serial in self.instances:
             if not serial:
-                self.target_menu.add_command(
-                    label=f"Open {name}…",
-                    command=lambda i=index, b=bundle: self.boot_instance(i, b),
+                self.choices[bundle] = (bundle, name)
+                self.target_menu.add_radiobutton(
+                    label=f"{name} · Stopped",
+                    value=bundle,
+                    variable=self.target,
+                    command=self.select_target,
                 )
         self.target_menu.add_separator()
         self.target_menu.add_command(label="Enter ADB port…", command=self.enter_port)
-        self.target_menu.add_separator()
-        self.target_menu.add_command(label="Use running project…", command=self.pick_project)
-        self.target_menu.add_command(
-            label="Use launcher profile", command=lambda: self.set_project(None)
-        )
+        if (self.app / "Contents/MacOS/mumutool").is_file():
+            self.target_menu.add_command(label="Create new instance…", command=self.create_instance)
         self.target.set(preferred)
 
-    def boot_instance(self, index, bundle):
+    def create_instance(self):
+        if not messagebox.askokcancel(
+            "Create MuMu instance",
+            "Create a new Android instance in MuMuPlayer Pro?",
+            parent=self.root,
+        ):
+            return
+        self.boot_instance(then=self.apks)
+
+    def boot_instance(self, index=None, bundle=None, *, then=None):
         def boot():
-            serial = open_instance(self.app, index, bundle)
+            if index is None:
+                new_index, new_bundle = create_instance(self.app)
+                self.report("Starting the new Android instance…")
+                serial = open_instance(self.app, new_index, new_bundle)
+            else:
+                serial = open_instance(self.app, index, bundle)
+            self.report("Waiting for Android to finish starting…")
+            ready_device(mumu_adb(self.app), serial)
             return serial, mumu_instances(self.app)
 
         def opened(result):
             serial, self.instances = result
             self.show_targets([serial], serial)
             self.select_target()
+            if then:
+                then()
 
-        self.task("Opening the selected MuMu instance…", boot, opened)
+        self.task(
+            "Creating a MuMu instance…" if index is None else "Opening the selected MuMu instance…",
+            boot,
+            opened,
+        )
 
     def detect(self, notice=None):
         self.cli = self.initial_cli()
@@ -223,7 +212,7 @@ class Preview(Launcher):
             if saved_bundle and self.instances:
                 select = next(
                     (
-                        serial or HOST
+                        serial or bundle
                         for _, _, bundle, serial in self.instances
                         if bundle == saved_bundle
                     ),
@@ -252,16 +241,22 @@ class Preview(Launcher):
         except argparse.ArgumentTypeError as error:
             self.play_status.set(str(error), warning=True)
             return
-        rows = [key for key in self.choices if key != HOST and key not in self.offline]
+        rows = [
+            key
+            for key in self.choices
+            if key != HOST and key not in self.offline and key not in self.stopped_targets
+        ]
         self.show_targets(rows, serial)
         self.select_target()
 
     def select_target(self, event=None):
         self.settings.pop("mumu_bundle", None)
         if self.selection():
-            self.settings["serial"] = self.selection()[0]
+            key = self.selection()[0]
+            if key not in self.stopped_targets:
+                self.settings["serial"] = key
             for _, _, bundle, serial in self.instances:
-                if serial == self.selection()[0]:
+                if key == (serial or bundle):
                     self.settings["mumu_bundle"] = bundle
                     break
         super().select_target(event)
@@ -276,18 +271,68 @@ class Preview(Launcher):
         self.task("Checking the selected instance…", verify)
 
     def apks(self):
-        serial, _ = self.selection()
-        paths = filedialog.askopenfilenames(
-            parent=self.root,
-            title="Select one .apks archive or the base APK and its splits",
-            filetypes=[("Android game packages", ("*.apks", "*.apk")), ("All files", "*")],
-        )
-        if paths and messagebox.askyesno(
-            "Install game", f"Install the selected files on {serial}?", parent=self.root
-        ):
-            self.task(
-                "Installing game files…", lambda: install_game(mumu_adb(self.app), serial, paths)
+        self.prepare_instance(launch=False)
+
+    def prepare_instance(self, *, launch):
+        serial, name = self.selection()
+        if serial in self.stopped_targets:
+            self.boot_instance(
+                self.stopped_targets[serial], serial, then=self.start if launch else self.apks
             )
+            return
+        self.select_target()
+        bundle = self.settings.get("mumu_bundle")
+
+        def inspect():
+            adb = mumu_adb(self.app)
+            device = ready_device(adb, serial)
+            if bundle and not any(
+                row_bundle == bundle and address == serial
+                for _, _, row_bundle, address in mumu_instances(self.app)
+            ):
+                raise ValueError(
+                    "The selected MuMu instance moved. Refresh MuMu and select it again."
+                )
+            identity = device.identity()
+            installed = game_installed(device)
+            if installed:
+                device.inspect()
+            return adb, device, identity, installed
+
+        def inspected(result):
+            adb, device, identity, installed = result
+            paths = ()
+            if not installed:
+                paths = filedialog.askopenfilenames(
+                    parent=self.root,
+                    title=f"Select the game package for {name}",
+                    filetypes=[("Android game packages", ("*.apks", "*.apk")), ("All files", "*")],
+                )
+                if not paths or not messagebox.askyesno(
+                    "Install Guardian Tales",
+                    f"Install the selected game files on {name} ({serial})?",
+                    parent=self.root,
+                ):
+                    self.play_status.set("Game installation cancelled.")
+                    return
+
+            def finish():
+                # Keep the confirmed Android installation across the system file picker.
+                if device.identity() != identity:
+                    raise ValueError("The Android instance changed. Refresh MuMu and try again.")
+                if paths:
+                    self.report("Installing and verifying Guardian Tales…")
+                    install_game(adb, serial, paths, device=device)
+                if launch:
+                    self.session.start_mumu(adb, serial, self.report, device=device)
+                    self.report("Opening Guardian Tales…")
+                    self.session.open_game()
+                    return f"Guardian Tales opened on {serial}."
+                return f"Guardian Tales 3.57.0 (431) verified on {name} ({serial})."
+
+            self.task("Preparing the selected Android instance…", finish)
+
+        self.task("Checking the selected Android installation…", inspect, inspected)
 
     def restore(self):
         target = self.selection()
@@ -304,21 +349,11 @@ class Preview(Launcher):
         if not target:
             return super().start()
         serial = target[0]
-        if self.project_path:
-            project = self.project_path
-            self.select_target()
-
-            def connect():
-                self.session.attach_project(project, mumu_adb(self.app), serial)
-                self.report("Opening Guardian Tales on the project's instance…")
-                self.session.open_game()
-                return (
-                    f"Guardian Tales opened on {serial}. Choose Guest to load the project's save."
-                )
-
-            self.task("Checking the running project session…", connect)
+        if serial in self.stopped_targets:
+            self.prepare_instance(launch=True)
             return
-        if self.settings.get("confirmed") != serial:
+        confirmation = [self.settings.get("mumu_bundle"), serial]
+        if self.settings.get("confirmed") != confirmation:
             if not messagebox.askokcancel(
                 "Play on MuMu",
                 f"Open Guardian Tales on {serial}? The launcher starts the local server "
@@ -326,29 +361,8 @@ class Preview(Launcher):
                 parent=self.root,
             ):
                 return
-            self.settings["confirmed"] = serial
-        self.select_target()
-
-        def play():
-            self.session.start_mumu(mumu_adb(self.app), serial, self.report)
-            self.report("Opening Guardian Tales…")
-            self.session.open_game()
-            return f"Guardian Tales opened on {serial}."
-
-        self.task("Starting local MuMu session…", play)
-
-    def stop(self):
-        if self.session.project:
-            self.session.stop()
-            self.render()
-            self.play_status.set("Disconnected. PyCharm owns the project session.")
-        else:
-            super().stop()
-
-    def close(self):
-        if self.session.project and not self.busy:
-            self.session.stop()
-        super().close()
+            self.settings["confirmed"] = confirmation
+        self.prepare_instance(launch=True)
 
     def observe_connection(self, device, baseline):
         # The server retains counters between runs. Count only handshakes after this bridge started.
