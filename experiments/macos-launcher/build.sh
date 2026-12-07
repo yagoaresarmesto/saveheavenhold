@@ -48,4 +48,5 @@ cp "$openssl/LICENSE.txt" "$res/tools/LICENSE-OpenSSL.txt"
 clang -arch arm64 "-mmacosx-version-min=$min_macos" -O2 experiments/macos-launcher/main.c -o "$app/Contents/MacOS/GuardianTalesLauncher"
 codesign --force --sign - "$app"
 codesign --verify "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip"
+version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
+ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Guardian-Tales-Local-Launcher-${version}-macOS-arm64.zip"
