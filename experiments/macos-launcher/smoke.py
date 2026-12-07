@@ -200,6 +200,29 @@ def check_play_button(preview):
         preview.render()
         assert not preview.connection_label.winfo_manager()
 
+        # A dump import retains a verified APK set. Play must use those copies
+        # without reopening a picker for the now-unneeded original dump.
+        choose.reset_mock()
+        install.reset_mock()
+        start.reset_mock()
+        device.call.reset_mock()
+        copied_apks = ["retained-base.apk", "retained-arm64.apk"]
+        installers = preview.session.content / "installers"
+        installers.mkdir()
+        try:
+            with patch("preview.imported_apks", return_value=copied_apks) as retained:
+                device.call.side_effect = [(component + "\n").encode(), b"Status: ok\n"]
+                preview.start_button.invoke()
+                wait_for(lambda: not preview.busy and device.call.call_count == 2)
+                retained.assert_called_once_with(preview.session.content)
+                choose.assert_not_called()
+                install.assert_called_once_with("adb", device.serial, copied_apks, device=device)
+                assert start.call_count == 1
+                preview.session.stop()
+                preview.render()
+        finally:
+            installers.rmdir()
+
         choose.reset_mock()
         installed.return_value = True
         preview.apk.invoke()

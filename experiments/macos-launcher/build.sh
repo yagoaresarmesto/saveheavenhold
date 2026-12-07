@@ -19,7 +19,7 @@ ditto "$runtime" "$res/runtime"
 python="$res/runtime/bin/python3.11"
 uv build --wheel --out-dir "$tmp/wheels"
 wheels=("$tmp"/wheels/*.whl)
-uv pip install --break-system-packages --python "$python" "${wheels[0]}[panel-art,static-data,lobby-notice,hero-trials]" packaging certifi
+uv pip install --break-system-packages --python "$python" "${wheels[0]}[panel-art,static-data,lobby-notice,hero-trials,dump-import]" packaging certifi
 ditto experiments/macos-launcher/preview.py "$res/preview.py"
 ditto experiments/macos-launcher/session.py "$res/session.py"
 ditto experiments/macos-launcher/mac_updates.py "$res/mac_updates.py"

@@ -24,11 +24,11 @@ To keep a portable copy of your progress, stop the session and choose **Setup �
 
 ## macOS launcher quick start
 
-**Guardian Tales - Local Launcher 1.0** runs on Apple Silicon Macs with macOS 13 or later. The app includes Python, the local backend and the dashboard. [Download the macOS 1.0 ZIP](https://github.com/yagoaresarmesto/saveheavenhold/releases/download/launcher-mac-6/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip)
+**Guardian Tales - Local Launcher 1.1** runs on Apple Silicon Macs with macOS 13 or later. The app includes Python, the local backend and the dashboard. Choose the latest **macOS launcher** on the [releases page](https://github.com/yagoaresarmesto/saveheavenhold/releases).
 
 1. Extract the ZIP and open **Guardian Tales - Local Launcher.app**. This build uses an ad-hoc signature. [Apple’s guide to opening a trusted app](https://support.apple.com/en-us/102445)
-2. In **Setup → Choose Drive folder**, select the folder containing the content manifest, the original ZIP parts and your save ZIP.
-3. To play, install MuMuPlayer Pro and choose **Create new instance…** from the destination menu, or select an existing dedicated Android 12 instance. Use **Prepare instance** to install the matching game package, then select **Play**. Choose **Login as Guest** if prompted to load your imported account.
+2. In **Setup → Select game folder**, choose your raw Global 3.57.0 dump, then Command-click **base.apk and its ARM64 split together** (or select one complete `.apks` archive). Import your account with **Select save ZIP**. The prepared manifest/Drive pack route remains available.
+3. To play, install MuMuPlayer Pro and choose **Create new instance…** from the destination menu, or select an existing dedicated Android 12 instance. With a dump import, **Play** or **Prepare instance** installs the retained APK set when needed. Choose **Login as Guest** if prompted to load your imported account.
 
 To update from the original macOS 1.0 (build 3), quit the launcher and replace the app once with the download above. From build 6, stop the session and click **Check for updates** to install newer builds. The launcher reuses your save, content and selected instance, including profiles from the 0.7 preview. [Full macOS launcher guide](experiments/macos-launcher/README.md)
 

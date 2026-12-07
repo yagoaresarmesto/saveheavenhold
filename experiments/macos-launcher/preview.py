@@ -28,7 +28,7 @@ from session import (
 )
 
 from guardian_tales.launcher.appearance import MUTED
-from guardian_tales.launcher.session import SessionIssue
+from guardian_tales.launcher.session import SessionIssue, imported_apks
 from guardian_tales.launcher.ui import HOST, Launcher
 from guardian_tales.runtime.mac_play_bridge import MacMuMuDevice
 from guardian_tales.runtime.state_lock import StateLock
@@ -350,14 +350,16 @@ class Preview(Launcher):
             installed = game_installed(device)
             if installed:
                 device.inspect()
-            return adb, device, identity, installed, rows
+            paths = ()
+            if not installed and (self.session.content / "installers").is_dir():
+                paths = imported_apks(self.session.content)
+            return adb, device, identity, installed, rows, paths
 
         def inspected(result):
-            adb, device, identity, installed, rows = result
+            adb, device, identity, installed, rows, paths = result
             serial = device.serial
             self.update_endpoint(bundle, device, rows)
-            paths = ()
-            if not installed:
+            if not installed and not paths:
                 paths = filedialog.askopenfilenames(
                     parent=self.root,
                     title=f"Select the game package for {name}",
