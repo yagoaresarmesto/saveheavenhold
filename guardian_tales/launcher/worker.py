@@ -15,7 +15,8 @@ from guardian_tales.__main__ import main
 
 
 def stop_on_disconnect():
-    sys.stdin.buffer.read(1)
+    # The worker may exit while the launcher still owns the other end of the pipe.
+    os.read(sys.stdin.fileno(), 1)
     if os.name == "nt":
         ctypes.windll.kernel32.GenerateConsoleCtrlEvent(0, 0)
     else:

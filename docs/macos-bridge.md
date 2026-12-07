@@ -1,6 +1,6 @@
 # Test a Mac emulator against the local backend
 
-Use this procedure on an Apple Silicon Mac with a dedicated ARM64 Android instance. The Mac adapter connects the instance's loopback ports to the services on your Mac. It checks the installed 3.57.0/431 build and, during a run, verifies the backend's health response from Android. The stock game also needs its fixed service names to resolve locally and trust the server certificate. Stock APK lobby access on macOS remains pending.
+Use this procedure on an Apple Silicon Mac with a dedicated ARM64 Android instance. The Mac adapter checks the installed 3.57.0/431 build and forwards Android loopback ports to the local services. For the stock game on MuMu, use **Play** in the [Mac launcher](../experiments/macos-launcher/README.md) or the `play` command below. These also set up temporary local hostname routing and certificate trust.
 
 ## Select the instance
 
@@ -33,4 +33,14 @@ To end a longer session, press **Ctrl+C** before closing the emulator. If the de
 
 The recovery record is stored in `local/mac-android-bridge/mac-forward.json`. Use the same session directory if you supplied `--session-dir`. Existing mappings are preserved. Cleanup checks the device identity and each target before removing a mapping.
 
-Automated tests use simulated ADB responses. Physical Apple Silicon testing, including a run on an M4 Pro and BlueStacks Air compatibility, remains pending.
+On an M4 Pro with MuMuPlayer Pro, **Start local MuMu session** reached **LOCAL PORTS READY** using an isolated account. **Stop session** restored the original port mappings. Both Android's curl and the Toybox netcat fallback verified a loopback test server on that instance. Automated tests also exercise failed health checks and cleanup with simulated ADB responses. BlueStacks Air compatibility remains unverified.
+
+## Play on a dedicated MuMu instance
+
+Enable Root Access in a dedicated MuMu Android 12 instance with a read-only system disk, connect Android Wi-Fi, and use the matching base APK and ARM64 split. Start the backend with the imported save and the resource server as above. With the game closed, run:
+
+```zsh
+./.venv/bin/python -m guardian_tales android-bridge mac play --serial "$GT_SERIAL" --minutes 30
+```
+
+Wait for **MAC PLAY SESSION READY** before opening the game. Tap the title screen to continue and choose **Login as Guest** if prompted. The bridge temporarily installs the local public CA and game hostname mappings in the selected instance and blocks its external traffic. The readiness check confirms the Android app launch processes can see the temporary trust and routes. Close the game and press **Ctrl+C** to restore the instance. Use the `restore` command above with the current endpoint of the same instance after an interrupted `play` session. The recovery record for `play` is `session.json` in the session directory.

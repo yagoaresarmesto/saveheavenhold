@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Own only the CLI processes started for this profile."""
 
+import errno
 import json
 import os
 import re
@@ -167,13 +168,55 @@ def install_apks(cli, target, files):
     return "Game installed and verified."
 
 
+def open_game_activity(name, adb):
+    with startup_step(
+        f"The session is ready, but Android could not open Guardian Tales on {name}.",
+        "Retry opening game",
+    ):
+        intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+        output = adb(
+            "shell", "cmd", "package", "resolve-activity", "--brief", *intent, "-p", PACKAGE
+        )
+        component = next(
+            (
+                line
+                for line in output.decode().splitlines()
+                if re.fullmatch(re.escape(PACKAGE) + r"/[\w.$]+", line)
+            ),
+            None,
+        )
+        if not component:
+            raise ValueError("Android could not find the game's launcher activity.")
+        response = adb("shell", "am", "start", "-W", *intent, "-n", component).decode(
+            errors="replace"
+        )
+        if "Status: ok" not in response.splitlines():
+            raise ValueError(response.strip() or "Android did not confirm the launch.")
+
+
+def _bind_local_probe(test, address):
+    try:
+        test.bind(address)
+    except OSError as error:
+        if sys.platform != "darwin" or error.errno != errno.EADDRINUSE:
+            raise
+        # macOS also returns EADDRINUSE while a closed session drains in TIME_WAIT.
+        # Check for a live listener first: SO_REUSEADDR alone can shadow a wildcard listener.
+        with socket.socket() as client:
+            client.settimeout(0.5)
+            if client.connect_ex(address) != errno.ECONNREFUSED:
+                raise
+        test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        test.bind(address)
+
+
 def require_free_ports(ports):
     for port in ports:
         with socket.socket() as test:
             if os.name == "nt":
                 test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             try:
-                test.bind(("127.0.0.1", port))
+                _bind_local_probe(test, ("127.0.0.1", port))
             except OSError as exc:
                 raise ValueError(
                     f"Port {port} is in use. Close the other service using that port, then retry."
@@ -376,29 +419,7 @@ class Session:
         if not device or not self.panel_port:
             raise RuntimeError("Start a local MuMu session first.")
         self.ensure_alive()
-        with startup_step(
-            f"The session is ready, but Android could not open Guardian Tales on {device.name}.",
-            "Retry opening game",
-        ):
-            intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
-            output = device.adb(
-                "shell", "cmd", "package", "resolve-activity", "--brief", *intent, "-p", PACKAGE
-            )
-            component = next(
-                (
-                    line
-                    for line in output.decode().splitlines()
-                    if re.fullmatch(re.escape(PACKAGE) + r"/[\w.$]+", line)
-                ),
-                None,
-            )
-            if not component:
-                raise ValueError("Android could not find the game's launcher activity.")
-            response = device.adb("shell", "am", "start", "-W", *intent, "-n", component).decode(
-                errors="replace"
-            )
-            if "Status: ok" not in response.splitlines():
-                raise ValueError(response.strip() or "Android did not confirm the launch.")
+        open_game_activity(device.name, device.adb)
 
     def wait_for(self, condition, deadline):
         while time.monotonic() < deadline:

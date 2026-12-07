@@ -1,0 +1,86 @@
+name: macOS launcher
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/macos-launcher.yml"
+      - "experiments/macos-launcher/**"
+      - "guardian_tales/**"
+      - "pyproject.toml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the verified ZIP as a macOS release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-launcher-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      archive: ${{ steps.package.outputs.archive }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Build Apple Silicon application
+        id: package
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' experiments/macos-launcher/Info.plist)
+          archive="Guardian-Tales-Local-Launcher-${version}-macOS-arm64.zip"
+          bash experiments/macos-launcher/build.sh "$RUNNER_TEMP/mac-launcher"
+          test -s "$RUNNER_TEMP/mac-launcher/$archive"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Test relocated application and portable dependencies
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir "fresh install"
+          ditto -x -k "mac-launcher/$ARCHIVE" "fresh install"
+          cd "fresh install/Guardian Tales - Local Launcher.app"
+          plutil -lint Contents/Info.plist
+          codesign --verify --deep --strict .
+          export PATH="$PWD/Contents/Resources/tools:/usr/bin:/bin"
+          export PYTHONDONTWRITEBYTECODE=1
+          Contents/Resources/runtime/bin/python3.11 -B "$GITHUB_WORKSPACE/experiments/macos-launcher/smoke.py" "$PWD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-launcher-arm64
+          path: ${{ runner.temp }}/mac-launcher/${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-launcher-arm64
+      - name: Publish the verified macOS package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+        run: |
+          gh release create "launcher-mac-$GITHUB_RUN_NUMBER" "$ARCHIVE" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "macOS launcher $VERSION (build $GITHUB_RUN_NUMBER)" \
+            --notes "Apple Silicon launcher and local backend from main ($GITHUB_SHA). Download and extract the ZIP on macOS 13 or later. This build uses an ad-hoc signature."

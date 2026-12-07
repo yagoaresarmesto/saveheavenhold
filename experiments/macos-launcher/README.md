@@ -1,0 +1,28 @@
+# Guardian Tales - Local Launcher for macOS
+
+The Apple Silicon app includes the backend, content server, Android bridge and Python runtime. It uses the same Setup and Play views as the Windows launcher. Install MuMuPlayer Pro separately and supply your own content pack, save and game APKs.
+
+## First use
+
+1. Download the **macos-launcher-arm64** artifact from the [macOS launcher workflow](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/macos-launcher.yml?query=branch%3Amain). Extract the artifact and the application ZIP inside it. Open **Guardian Tales - Local Launcher.app** on an Apple Silicon Mac running macOS 13 or later. Version 1.0 uses an ad-hoc signature. [Apple's guidance for opening a trusted app](https://support.apple.com/en-us/102445)
+2. In **Setup → Choose Drive folder**, select the directory containing `content-manifest.json`, its original ZIP parts and your `guardian-tales-save-import-*.zip`. If Drive supplied outer `drive-download-*.zip` files, extract each one and place the original part ZIPs together beside the manifest. Once the game files and account are ready, the launcher opens **Play**. **Server only → Start local session → Open web panel** opens the imported account on the Mac.
+3. Under **Play**, click the large destination name. **Create new instance…** creates a dedicated MuMu phone with Root Access enabled and a read-only system disk, starts it, waits for Android and asks for the game package. For an existing dedicated instance, use Android 12, enable **Root Access**, choose **Readonly** for **System Disk Mode**, and restart the instance if you changed its settings. Android Wi-Fi must be connected. Both **Prepare instance** and **Play** can start a stopped instance. The launcher remembers the selected instance by its MuMu bundle and looks up its current ADB port when connecting, including during Android startup.
+4. Select the European Google Play 3.57.0/431 `.apks` archive, or Command-click the matching base APK and splits together. Check the instance name and confirm. The launcher verifies the installed build. If the supported game is already installed, you can go straight to **Play**.
+5. **Play** starts the packaged backend and content server and verifies that the backend loaded the imported account. The bridge temporarily directs the game service names to Android loopback, installs the launcher profile's public CA in Android's trust store, and isolates the instance from external traffic. It verifies routing, trust, and the resource index before opening Guardian Tales. Tap the game's title screen to continue and choose **Login as Guest** if prompted. The connection line uses fresh backend events to report configuration, sign-in, account retrieval and village entry. **Stop session** closes the game, restores Android's original routing and trust, and stops the local services. After an interrupted session, use **Restore MuMu** on the same instance.
+6. If MuMu omits a running instance, choose **Refresh MuMu**, or use **Developer → Open ADB** in MuMu and **Enter ADB port…** in the launcher. [MuMu developer tools](https://www.mumuplayer.com/help/mac/developer-support-function.html)
+
+## Android game compatibility
+
+Play requires the Google Play EU 3.57.0/431 base APK and ARM64 split. The server-only mode runs without MuMu.
+
+On Apple Silicon, **Play** in the relocated app generated certificates, verified Android trust, and opened the stock client on an existing MuMuPlayer Pro Android 12 instance. With a separate copy of an imported save, the backend recorded a fresh game sign-in, account fetch, and local village entry. **Stop session** restored the original Android hosts and ADB mappings and stopped the workers.
+
+The launcher looks for MuMu in `/Applications` and `~/Applications`. It recognizes MuMuPlayer Pro installations that bundle ADB inside `Contents/MacOS/MuMu Android Device.app/Contents/MacOS/tools/adb`. For an installation elsewhere, select the outer `MuMuPlayer Pro.app` in **Setup → Locate MuMu**.
+
+Version 1.0 reuses the 0.7 `~/Library/Application Support/SaveHeavenhold Mac Preview/` profile. **Open data folder** in the footer opens the profile and its logs. **Export save ZIP** exports the current account while the session is stopped. Updating the app preserves the imported account, game files and MuMu selection.
+
+## Build and verification
+
+Every push to `main` builds an Apple Silicon artifact from that commit, including its backend. Pull requests that change launcher or runtime code also build and test the package. For a public download, select **Actions → macOS launcher → Run workflow**, choose **main** and enable **Publish the verified ZIP as a macOS release**. The resulting `launcher-mac-<run number>` release identifies its source commit.
+
+On Apple Silicon, the build runner uses uv, Apple's command line tools and Homebrew. From the repository root, run `bash experiments/macos-launcher/build.sh <new-output-directory>`. The build compiles a standalone OpenSSL 3 CLI from the Homebrew formula's verified source for the launcher's minimum macOS version. The packaged app includes the interpreter, OpenSSL and web panel readers. The workflow extracts the ZIP to a different directory and exercises the packaged UI, native artwork decoder, local server startup and shutdown. Tests with simulated ADB responses are distinct from a physical MuMu lobby test. [Mac bridge scope](../../docs/macos-bridge.md)
