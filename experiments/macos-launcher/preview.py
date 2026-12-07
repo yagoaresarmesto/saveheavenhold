@@ -30,12 +30,29 @@ from guardian_tales.launcher.ui import HOST, Launcher
 from guardian_tales.runtime.mac_bridge import LocalDevice
 from guardian_tales.runtime.state_lock import StateLock
 
+WAITING_FOR_GAME = "Bridge ready · Waiting for the game to contact the local server…"
+
+
+def connection_progress(counters, baseline):
+    # A save import can include successful logins and village entries from another machine.
+    for message, keys in (
+        ("The game entered the local village.", ("api:/lobby-village/enter",)),
+        ("The game retrieved the local account.", ("api:/auth/fetch-account",)),
+        ("The game signed in to the local backend.", ("api:/auth/sign-in",)),
+        ("Local game handshake received.", ("handshakes",)),
+        ("Local guest credentials issued.", ("platform:/kong/sign-in", "platform:/kong/sign-up")),
+        ("The game received the local server configuration.", ("platform:/app-info",)),
+    ):
+        if any(counters.get(key, 0) > baseline.get(key, 0) for key in keys):
+            return message
+    return None
+
 
 class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.4 · Apple Silicon"
+    version_label = "macOS preview 0.5 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
@@ -365,22 +382,19 @@ class Preview(Launcher):
         self.prepare_instance(launch=True)
 
     def observe_connection(self, device, baseline):
-        # The server retains counters between runs. Count only handshakes after this bridge started.
         started = time.monotonic()
         previous = None
         while self.session.game_device is device and not self.closing:
             try:
-                connected = self.session.handshake_count() > baseline
+                counters = self.session.backend_health()["counters"]
+                message = connection_progress(counters, baseline)
             except (OSError, ValueError, KeyError, HTTPException):
                 message = "Local game connection status is unavailable."
-            else:
-                if connected:
-                    self.observations.put((device, "Local game handshake received."))
-                    return
+            if not message:
                 message = (
-                    "No local game handshake yet. The stock client needs local service addresses and TLS trust."
+                    "Android reached the backend. No local configuration or game session request received yet."
                     if time.monotonic() - started >= 15
-                    else "Bridge ready · Waiting for a local game handshake…"
+                    else WAITING_FOR_GAME
                 )
             if message != previous:
                 self.observations.put((device, message))
@@ -392,13 +406,11 @@ class Preview(Launcher):
         if device is not self.observed_device:
             self.observed_device = device
             if device:
-                self.connection_label.configure(
-                    text="Bridge ready · Waiting for a local game handshake…"
-                )
+                self.connection_label.configure(text=WAITING_FOR_GAME)
                 self.connection_label.pack(anchor="w", fill="x", pady=(0, 6))
                 threading.Thread(
                     target=self.observe_connection,
-                    args=(device, self.session.initial_handshakes),
+                    args=(device, self.session.initial_counters),
                     daemon=True,
                 ).start()
             else:

@@ -3,6 +3,7 @@
 
 import json
 import platform
+import socket
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,47 @@ def check_apks_install(folder):
         run.assert_not_called()
 
 
+def check_restart_ports():
+    from guardian_tales.launcher.session import require_free_ports
+
+    for host in ("127.0.0.1", "0.0.0.0"):
+        with socket.socket() as listener:
+            listener.bind((host, 0))
+            listener.listen()
+            with TestCase().assertRaisesRegex(ValueError, "is in use"):
+                require_free_ports([listener.getsockname()[1]])
+
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.listen()
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+            accepted, _ = listener.accept()
+            accepted.close()
+            assert client.recv(1) == b""
+    require_free_ports([port])
+
+
+def check_game_progress():
+    from preview import connection_progress
+
+    previous = {"api:/lobby-village/enter": 30, "handshakes": 10}
+    current = {**previous, "tls_client_hellos": 5, "platform_https_requests": 2}
+    assert connection_progress(current, previous) is None
+    for key, expected in (
+        ("platform:/app-info", "received the local server configuration"),
+        ("platform:/kong/sign-up", "guest credentials issued"),
+        ("platform:/kong/sign-in", "guest credentials issued"),
+        ("handshakes", "handshake received"),
+        ("api:/auth/sign-in", "signed in"),
+        ("api:/auth/fetch-account", "retrieved the local account"),
+        ("api:/lobby-village/enter", "entered the local village"),
+    ):
+        current[key] = current.get(key, 0) + 1
+        assert expected in connection_progress(current, previous)
+
+
 def check_play_button(preview):
     from session import PACKAGE
 
@@ -102,7 +144,9 @@ def check_play_button(preview):
         patch("preview.game_installed", return_value=False) as installed,
         patch("preview.install_game") as install,
         patch.object(preview.session, "start_mumu") as start,
-        patch.object(preview.session, "handshake_count", return_value=6) as count,
+        patch.object(
+            preview.session, "backend_health", return_value={"counters": {"handshakes": 6}}
+        ) as health,
     ):
         device = ready.return_value
         device.serial = "127.0.0.1:16448"
@@ -111,7 +155,7 @@ def check_play_button(preview):
 
         def services(adb, serial, report, *, device):
             assert adb == "adb" and serial == device.serial
-            preview.session.initial_handshakes = 6
+            preview.session.initial_counters = {"handshakes": 6}
             preview.session.game_device = device
             preview.session.panel_port = 17658
 
@@ -146,7 +190,7 @@ def check_play_button(preview):
         assert device.call.call_args.args[-2:] == ("-n", component)
         assert "opened" in preview.play_status.label.cget("text")
         wait_for(lambda: "Waiting" in preview.connection_label.cget("text"))
-        count.return_value = 7
+        health.return_value = {"counters": {"handshakes": 7}}
         wait_for(lambda: preview.connection_label.cget("text") == "Local game handshake received.")
         preview.session.stop()
         preview.render()
@@ -274,6 +318,8 @@ def main():
     assert astc(block, 4, 4, (4, 4)).getpixel((0, 0)) == (255, 0, 0, 255)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
+        check_restart_ports()
+        check_game_progress()
         check_apks_install(folder)
         check_instance_list(folder)
         system_apps = folder / "Applications"

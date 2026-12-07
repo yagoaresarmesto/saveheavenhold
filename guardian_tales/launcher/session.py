@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Own only the CLI processes started for this profile."""
 
+import errno
 import json
 import os
 import re
@@ -193,13 +194,29 @@ def open_game_activity(name, adb):
             raise ValueError(response.strip() or "Android did not confirm the launch.")
 
 
+def _bind_local_probe(test, address):
+    try:
+        test.bind(address)
+    except OSError as error:
+        if sys.platform != "darwin" or error.errno != errno.EADDRINUSE:
+            raise
+        # macOS also returns EADDRINUSE while a closed session drains in TIME_WAIT.
+        # Check for a live listener first: SO_REUSEADDR alone can shadow a wildcard listener.
+        with socket.socket() as client:
+            client.settimeout(0.5)
+            if client.connect_ex(address) != errno.ECONNREFUSED:
+                raise
+        test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        test.bind(address)
+
+
 def require_free_ports(ports):
     for port in ports:
         with socket.socket() as test:
             if os.name == "nt":
                 test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             try:
-                test.bind(("127.0.0.1", port))
+                _bind_local_probe(test, ("127.0.0.1", port))
             except OSError as exc:
                 raise ValueError(
                     f"Port {port} is in use. Close the other service using that port, then retry."

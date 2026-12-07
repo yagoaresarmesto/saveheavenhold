@@ -249,7 +249,7 @@ class MacSession(Session):
                 deadline,
             )
             self.panel_port = 17658
-            self.initial_handshakes = self.handshake_count()
+            self.initial_counters = self.backend_health()["counters"]
             self.game_device = device
         except BaseException:
             self.stop()
@@ -268,9 +268,6 @@ class MacSession(Session):
             return health
         finally:
             connection.close()
-
-    def handshake_count(self):
-        return int(self.backend_health()["counters"].get("handshakes", 0))
 
     def open_game(self):
         if not self.game_device:
