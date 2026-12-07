@@ -118,6 +118,15 @@ class Launcher:
     window_title = "Guardian Tales · Local launcher"
     version_label = "Development build"
 
+    update_platform = "Windows"
+    updater = updates
+
+    def update_package(self):
+        package = Path(sys.executable).resolve().parent.parent
+        if (package / updates.STAMP).is_file() and (package / "Launcher.exe").is_file():
+            return package
+        return None
+
     def initial_cli(self):
         return find_mumu_cli(self.settings.get("cli"))
 
@@ -143,7 +152,7 @@ class Launcher:
         self.busy = False
         self.closing = False
         self.restart = False
-        self.package = Path(sys.executable).resolve().parent.parent
+        self.package = self.update_package()
         self.actions = []
         self.profile_ready = None
         self.pack_state = tk.StringVar()
@@ -164,9 +173,6 @@ class Launcher:
         )
         self.text(brand, "Guardian Tales", 17, FG, True).grid(row=0, column=1, sticky="sw")
         self.text(brand, "Local launcher", 9, MUTED).grid(row=1, column=1, sticky="nw")
-        packaged = (self.package / updates.STAMP).is_file() and (
-            self.package / "Launcher.exe"
-        ).is_file()
         self.status_label = ttk.Label(masthead, background=HEADER)
         self.status_label.grid(row=0, column=2, sticky="e")
         nav = tk.Frame(masthead, bg=HEADER)
@@ -176,17 +182,17 @@ class Launcher:
         footer.pack(side="bottom", fill="x")
         tk.Frame(root, height=1, bg=EDGE).pack(side="bottom", fill="x")
         version = self.version_label
-        if packaged:
+        if self.package:
             try:
-                version = updates.installed_label(self.package)
+                version = self.updater.installed_label(self.package)
             except (OSError, ValueError):
-                version = "Windows launcher"
+                version = self.version_label
         self.text(footer, version, 10, MUTED).pack(side="left")
         folder = self.button(
             footer, "Open data folder", self.open_folder, style="Link", icon="open"
         )
         folder.pack(side="right", padx=(12, 0))
-        if packaged:
+        if self.package:
             self.button(
                 footer, "Check for updates", self.check_updates, style="Link", icon="update"
             ).pack(side="right")
@@ -887,11 +893,14 @@ class Launcher:
             return
 
         def checked(release):
-            current = updates.installed_build(self.package)
             if release is None:
-                self.feedback.set("No Windows launcher release has been published yet.")
-            elif release.build <= current:
-                self.feedback.set(f"You're up to date ({updates.installed_label(self.package)}).")
+                self.feedback.set(
+                    f"No {self.update_platform} launcher release has been published yet."
+                )
+            elif not self.updater.is_newer(self.package, release):
+                self.feedback.set(
+                    f"You're up to date ({self.updater.installed_label(self.package)})."
+                )
             elif messagebox.askyesno(
                 "Launcher update",
                 f"Download {release.label.lower()} ({release.size / (1024 * 1024):.1f} MB) and restart? "
@@ -900,7 +909,7 @@ class Launcher:
             ):
                 self.task(
                     "Downloading launcher update…",
-                    lambda: updates.install(self.package, release, self.report),
+                    lambda: self.updater.install(self.package, release, self.report),
                     self.restart_after_update,
                     notice=self.update_status,
                 )
@@ -909,7 +918,7 @@ class Launcher:
 
         self.task(
             "Checking GitHub for updates…",
-            updates.latest_release,
+            lambda: updates.latest_release(self.update_platform),
             checked,
             notice=self.update_status,
         )

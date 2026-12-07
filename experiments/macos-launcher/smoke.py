@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run against the extracted .app, outside the checkout, on an arm64 Mac."""
 
+import hashlib
+import io
 import json
 import platform
+import plistlib
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -342,6 +346,97 @@ def check_mac_session_worker(folder):
         assert all(call.args[0]() for call in wait_for.call_args_list)
 
 
+def check_bundle_update(app, archive):
+    import mac_updates
+    from preview import Preview
+
+    from guardian_tales.launcher import updates
+
+    info = mac_updates.bundle_info(app)
+    version, build = info["CFBundleShortVersionString"], info["GTReleaseBuild"]
+    name = f"Guardian-Tales-Local-Launcher-{version}-macOS-arm64.zip"
+    url = f"https://github.com/yagoaresarmesto/saveheavenhold/releases/download/launcher-mac-{build}/{name}"
+    with archive.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    item = {
+        "tag_name": f"launcher-mac-{build}",
+        "name": f"macOS launcher {version} (build {build})",
+        "draft": False,
+        "prerelease": False,
+        "html_url": url.replace("/download/", "/tag/").removesuffix("/" + name),
+        "assets": [
+            {
+                "name": name,
+                "browser_download_url": url,
+                "size": archive.stat().st_size,
+                "state": "uploaded",
+                "digest": "sha256:" + digest,
+            }
+        ],
+    }
+
+    def github(request, **kwargs):
+        if request == url:
+            return archive.open("rb")
+        return io.BytesIO(json.dumps([{"tag_name": "launcher-win-99"}, item]).encode())
+
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        installed = directory / mac_updates.APP_NAME
+        contents = installed / "Contents"
+        contents.mkdir(parents=True)
+        old = {**info, "GTReleaseBuild": 3}
+        (contents / "Info.plist").write_bytes(plistlib.dumps(old))
+        profile = directory / "Application Support/SaveHeavenhold Mac Preview"
+        state = profile / "local/state"
+        state.mkdir(parents=True)
+        save = state / "server.sqlite3"
+        db = sqlite3.connect(save)
+        with db:
+            db.execute("CREATE TABLE progress (level INTEGER)")
+            db.execute("INSERT INTO progress VALUES (77)")
+        db.close()
+        settings = profile / "preview-settings.json"
+        settings.write_text('{"target":"127.0.0.1:26624"}')
+        before = save.read_bytes(), settings.read_bytes()
+        release = updates.Release(build, url, archive.stat().st_size, digest, version)
+        assert not mac_updates.is_newer(installed, updates.Release(3, "", 1, "", version))
+        assert mac_updates.is_newer(installed, release)
+        with patch.object(updates, "urlopen", side_effect=github):
+            bad_release = updates.Release(build, url, release.size, "0" * 64, version)
+            with TestCase().assertRaisesRegex(ValueError, "SHA-256"):
+                mac_updates.install(installed, bad_release, lambda _: None)
+            assert mac_updates.bundle_info(installed) == old
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                with (
+                    patch.object(Preview, "detect"),
+                    patch.object(Preview, "update_package", return_value=installed),
+                ):
+                    preview = Preview(root, profile)
+                button = next(b for b in preview.actions if b.cget("text") == "Check for updates")
+                with patch("guardian_tales.launcher.ui.messagebox.askyesno", return_value=True):
+                    button.invoke()
+                    deadline = time.monotonic() + 90
+                    while not preview.restart and time.monotonic() < deadline:
+                        root.update()
+                        if not preview.busy and not preview.restart:
+                            raise AssertionError(preview.update_status.label.cget("text"))
+                        time.sleep(0.02)
+                    assert preview.restart
+            finally:
+                if not preview.restart:
+                    root.destroy()
+        assert mac_updates.bundle_info(installed) == info
+        assert not mac_updates.is_newer(installed, release)
+        assert (save.read_bytes(), settings.read_bytes()) == before
+        assert not list(directory.glob(".gt-launcher-update-*"))
+    print(
+        "Check for updates installed a verified same-version build and preserved the save and settings."
+    )
+
+
 def main():
     app = Path(sys.argv[1]).resolve()
     resources = app / "Contents/Resources"
@@ -372,6 +467,9 @@ def main():
         assert b"Use the exact local ADB serial" in worker.stdout.read()
     sys.path.insert(0, str(resources))
     from preview import Preview
+
+    if len(sys.argv) > 2:
+        check_bundle_update(app, Path(sys.argv[2]).resolve())
     from session import default_mumu_app, endpoint, endpoints, mumu_adb
 
     assert endpoint("16448") == "127.0.0.1:16448"
@@ -412,7 +510,9 @@ def main():
                 preview = Preview(root, folder)
             root.update()
             assert root.title() == "Guardian Tales - Local Launcher"
-            assert preview.version_label == "macOS 1.0 · Apple Silicon"
+            assert preview.package == app
+            assert preview.updater.installed_label(app).startswith("macOS 1.0")
+            assert any(button.cget("text") == "Check for updates" for button in preview.actions)
             assert preview.settings_path.name == "preview-settings.json"
             assert not preview.profile_ready and preview.tabs.select() == str(preview.setup_page)
             preview.show_targets(["127.0.0.1:16448"], "127.0.0.1:16448")

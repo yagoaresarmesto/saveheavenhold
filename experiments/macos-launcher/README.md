@@ -11,6 +11,12 @@ The Apple Silicon app includes the backend, content server, Android bridge and P
 5. **Play** starts the packaged backend and content server and verifies that the backend loaded the imported account. The bridge temporarily directs the game service names to Android loopback, installs the launcher profile's public CA in Android's trust store, and isolates the instance from external traffic. It verifies routing, trust, and the resource index before opening Guardian Tales. Tap the game's title screen to continue and choose **Login as Guest** if prompted. The connection line uses fresh backend events to report configuration, sign-in, account retrieval and village entry. **Stop session** closes the game, restores Android's original routing and trust, and stops the local services. After an interrupted session, use **Restore MuMu** on the same instance.
 6. If MuMu omits a running instance, choose **Refresh MuMu**, or use **Developer → Open ADB** in MuMu and **Enter ADB port…** in the launcher. [MuMu developer tools](https://www.mumuplayer.com/help/mac/developer-support-function.html)
 
+## Updating the macOS launcher
+
+Open the app in a writable folder such as `~/Applications`. Stop any running session, click **Check for updates** in the footer and confirm the download. The launcher checks the published package and reopens the updated app. The build number distinguishes successive releases of version 1.0. The save, imported resources and MuMu settings use the same Application Support profile after the update.
+
+The original 1.0 (build 3) needs one manual update. Quit the old app and replace it with the newer app from the macOS release. Subsequent updates are available from the footer.
+
 ## Android game compatibility
 
 Play requires the Google Play EU 3.57.0/431 base APK and ARM64 split. The server-only mode runs without MuMu.

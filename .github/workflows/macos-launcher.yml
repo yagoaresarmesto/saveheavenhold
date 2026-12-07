@@ -57,7 +57,7 @@ jobs:
           codesign --verify --deep --strict .
           export PATH="$PWD/Contents/Resources/tools:/usr/bin:/bin"
           export PYTHONDONTWRITEBYTECODE=1
-          Contents/Resources/runtime/bin/python3.11 -B "$GITHUB_WORKSPACE/experiments/macos-launcher/smoke.py" "$PWD"
+          Contents/Resources/runtime/bin/python3.11 -B "$GITHUB_WORKSPACE/experiments/macos-launcher/smoke.py" "$PWD" "$RUNNER_TEMP/mac-launcher/$ARCHIVE"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-launcher-arm64

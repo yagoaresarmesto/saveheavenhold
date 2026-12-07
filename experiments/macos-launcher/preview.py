@@ -2,6 +2,7 @@
 """Apple Silicon launcher using the shared Play and Setup views."""
 
 import argparse
+import os
 import queue
 import subprocess
 import threading
@@ -11,6 +12,7 @@ from http.client import HTTPException
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
+import mac_updates
 from session import (
     MacSession,
     create_instance,
@@ -53,7 +55,16 @@ class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "Guardian Tales - Local Launcher"
-    version_label = "macOS 1.0 · Apple Silicon"
+    version_label = "macOS launcher · Apple Silicon"
+    update_platform = "macOS"
+    updater = mac_updates
+
+    def update_package(self):
+        resources = Path(__file__).resolve().parent
+        app = resources.parent.parent
+        if resources.name == "Resources" and (app / mac_updates.EXECUTABLE).is_file():
+            return app
+        return None
 
     def __init__(self, root, profile):
         self.observed_device = None
@@ -466,12 +477,19 @@ def main():
     try:
         profile.mkdir(mode=0o700, parents=True, exist_ok=True)
         with StateLock(profile, filename=".launcher.lock"):
-            Preview(root, profile)
+            launcher = Preview(root, profile)
             root.deiconify()
             root.mainloop()
     except Exception as error:
         messagebox.showerror(Preview.window_title, str(error), parent=root)
         root.destroy()
+        return
+    if launcher.restart:
+        executable = launcher.package / mac_updates.EXECUTABLE
+        try:
+            os.execv(executable, [str(executable)])
+        except OSError as error:
+            messagebox.showerror(Preview.window_title, f"Reopen the updated app. {error}")
 
 
 if __name__ == "__main__":

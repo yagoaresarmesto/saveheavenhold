@@ -49,7 +49,8 @@ def update_tls_context():
     return context
 
 
-def latest_release():
+def latest_release(platform="Windows"):
+    tag_prefix = {"Windows": "launcher-win-", "macOS": "launcher-mac-"}[platform]
     page = 1
     newest = None
     context = update_tls_context()
@@ -62,7 +63,7 @@ def latest_release():
             releases = json.load(response)
         for item in releases:
             tag = item["tag_name"]
-            match = re.fullmatch(r"launcher-win-([1-9][0-9]*)", tag)
+            match = re.fullmatch(tag_prefix + r"([1-9][0-9]*)", tag)
             if not match or item["draft"] or item.get("prerelease"):
                 continue
             number = int(match[1])
@@ -74,21 +75,32 @@ def latest_release():
     if newest is None:
         return None
     number, tag, item = newest
-    title = re.fullmatch(r"Windows launcher ([0-9]+\.[0-9]+(?:\.[0-9]+)?)", item.get("name") or "")
+    version_pattern = r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)"
+    title_pattern = platform + " launcher " + version_pattern
+    if platform == "macOS":
+        title_pattern += rf" \(build {number}\)"
+    title = re.fullmatch(title_pattern, item.get("name") or "")
+    asset_name = ASSET
+    if platform == "macOS":
+        if not title:
+            raise ValueError(f"Unexpected macOS release name for build {number}.")
+        asset_name = f"Guardian-Tales-Local-Launcher-{title[1]}-macOS-arm64.zip"
     page_url = re.fullmatch(
         rf"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/releases/tag/{re.escape(tag)}",
         item.get("html_url") or "",
     )
     if not page_url:
         raise ValueError(f"GitHub returned an unexpected release URL for build {number}.")
-    url = f"https://github.com/{page_url[1]}/releases/download/{tag}/{ASSET}"
+    url = f"https://github.com/{page_url[1]}/releases/download/{tag}/{asset_name}"
     for asset in item["assets"]:
-        if asset["name"] != ASSET or asset["browser_download_url"] != url:
+        if asset["name"] != asset_name or asset["browser_download_url"] != url:
             continue
         digest = re.fullmatch(r"sha256:([a-f0-9]{64})", asset.get("digest") or "")
         if asset["state"] == "uploaded" and digest and 0 < asset["size"] <= LIMIT:
             return Release(number, url, asset["size"], digest[1], title[1] if title else None)
-    raise ValueError(f"GitHub has no verified Windows package for build {number}. Try again later.")
+    raise ValueError(
+        f"GitHub has no verified {platform} package for build {number}. Try again later."
+    )
 
 
 def installation_root(package):
@@ -99,6 +111,10 @@ def installation_root(package):
 
 def installed_build(package):
     return int((package / STAMP).read_text(encoding="ascii").strip())
+
+
+def is_newer(package, release):
+    return release.build > installed_build(package)
 
 
 def installed_label(package):
