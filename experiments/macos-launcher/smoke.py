@@ -463,6 +463,8 @@ def check_bundle_update(app, archive):
 def main():
     app = Path(sys.argv[1]).resolve()
     resources = app / "Contents/Resources"
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        version = plistlib.load(stream)["CFBundleShortVersionString"]
     assert platform.machine() == "arm64"
     assert Path(sys.executable).resolve().is_relative_to(resources)
     # A worker can report a startup error while its parent still holds stdin open.
@@ -534,7 +536,7 @@ def main():
             root.update()
             assert root.title() == "Guardian Tales - Local Launcher"
             assert preview.package == app
-            assert preview.updater.installed_label(app).startswith("macOS 1.0")
+            assert preview.updater.installed_label(app).startswith(f"macOS {version} ")
             assert any(button.cget("text") == "Check for updates" for button in preview.actions)
             assert preview.settings_path.name == "preview-settings.json"
             assert not preview.profile_ready and preview.tabs.select() == str(preview.setup_page)
