@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from session import MacSession, endpoint, endpoints, install_game, mumu_adb
+from session import MacSession, default_mumu_app, endpoint, endpoints, install_game, mumu_adb
 
 from guardian_tales.launcher.setup import (
     content_pending,
@@ -30,19 +30,9 @@ class Preview:
         self.session = MacSession(profile)
         self.settings = profile / "preview-settings.json"
         saved = json.loads(self.settings.read_text()) if self.settings.is_file() else {}
-        default = next(
-            (
-                p
-                for p in (
-                    Path("/Applications/MuMuPlayer.app"),
-                    Path("/Applications/MuMuPlayer Pro.app"),
-                    Path.home() / "Applications/MuMuPlayer.app",
-                )
-                if p.is_dir()
-            ),
-            Path("/Applications/MuMuPlayer.app"),
-        )
-        self.app = Path(saved.get("app", str(default)))
+        self.app = Path(saved["app"]) if saved.get("app") else None
+        if self.app is None or not self.app.is_dir():
+            self.app = default_mumu_app((Path("/Applications"), Path.home() / "Applications"))
         self.serial = tk.StringVar(value=saved.get("serial", ""))
         self.events = queue.Queue()
         self.busy = False

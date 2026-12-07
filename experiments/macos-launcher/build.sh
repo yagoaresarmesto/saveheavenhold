@@ -22,18 +22,26 @@ ditto experiments/macos-launcher/preview.py "$res/preview.py"
 ditto experiments/macos-launcher/session.py "$res/session.py"
 cp LICENSE NOTICE "$res/"
 cp experiments/macos-launcher/Info.plist "$app/Contents/"
-openssl=$(brew --prefix openssl@3)
-for name in openssl libssl.3.dylib libcrypto.3.dylib; do
-    case "$name" in openssl) src="$openssl/bin/$name";; *) src="$openssl/lib/$name";; esac
-    cp -L "$src" "$res/tools/$name"
-    chmod u+w "$res/tools/$name"
-    while read -r dependency; do
-        install_name_tool -change "$dependency" "@loader_path/${dependency##*/}" "$res/tools/$name"
-    done < <(otool -L "$src" | awk 'NR > 1 && $1 ~ /^\/.*\/lib(crypto|ssl)\.3\.dylib$/ {print $1}')
-    codesign --force --sign - "$res/tools/$name"
-done
+# Homebrew bottles target the build host's macOS. Match the launcher's minimum instead.
+min_macos=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist")
+brew fetch --build-from-source openssl@3
+openssl="$tmp/openssl"
+mkdir "$openssl"
+tar -xf "$(brew --cache --build-from-source openssl@3)" -C "$openssl" --strip-components=1
+(
+    cd "$openssl"
+    ./Configure darwin64-arm64-cc no-shared no-tests --openssldir=/etc/ssl "-mmacosx-version-min=$min_macos"
+    make -j"$(sysctl -n hw.ncpu)" build_sw
+)
+cp "$openssl/apps/openssl" "$res/tools/openssl"
+openssl_macos=$(xcrun vtool -arch arm64 -show-build "$res/tools/openssl" | awk '$1 == "minos" {print $2}')
+if [[ "$openssl_macos" != "$min_macos" ]]; then
+    echo "Expected arm64 OpenSSL for macOS $min_macos, found deployment target '$openssl_macos'." >&2
+    exit 1
+fi
+codesign --force --sign - "$res/tools/openssl"
 cp "$openssl/LICENSE.txt" "$res/tools/LICENSE-OpenSSL.txt"
-clang -arch arm64 -mmacosx-version-min=13.0 -O2 experiments/macos-launcher/main.c -o "$app/Contents/MacOS/SaveHeavenhold"
+clang -arch arm64 "-mmacosx-version-min=$min_macos" -O2 experiments/macos-launcher/main.c -o "$app/Contents/MacOS/SaveHeavenhold"
 codesign --force --sign - "$app"
 codesign --verify "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/SaveHeavenhold-macOS-arm64-preview.zip"

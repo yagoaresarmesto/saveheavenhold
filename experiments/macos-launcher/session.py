@@ -19,6 +19,7 @@ def mumu_adb(app):
     for relative in (
         "MuMuEmulator.app/Contents/MacOS/tools/adb",
         "MuMuPlayerPro.app/Contents/MacOS/tools/adb",
+        "MuMu Android Device.app/Contents/MacOS/tools/adb",
         "tools/adb",
         "adb",
     ):
@@ -26,6 +27,18 @@ def mumu_adb(app):
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     raise ValueError("Choose the installed MuMuPlayer application containing its ADB tool.")
+
+
+def default_mumu_app(folders):
+    for folder in folders:
+        for name in ("MuMuPlayer.app", "MuMuPlayer Pro.app"):
+            app = folder / name
+            try:
+                mumu_adb(app)
+            except ValueError:
+                continue
+            return app
+    return folders[0] / "MuMuPlayer.app"
 
 
 def endpoints(adb):

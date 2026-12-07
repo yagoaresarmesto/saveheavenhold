@@ -21,7 +21,7 @@ def main():
     assert Path(sys.executable).resolve().is_relative_to(resources)
     sys.path.insert(0, str(resources))
     from preview import Preview
-    from session import endpoint, endpoints
+    from session import default_mumu_app, endpoint, endpoints, mumu_adb
 
     assert endpoint("16448") == "127.0.0.1:16448"
     with patch(
@@ -35,6 +35,15 @@ def main():
     assert astc(block, 4, 4, (4, 4)).getpixel((0, 0)) == (255, 0, 0, 255)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
+        system_apps = folder / "Applications"
+        user_apps = folder / "User" / "Applications"
+        (system_apps / "MuMuPlayer.app").mkdir(parents=True)
+        mumu = user_apps / "MuMuPlayer Pro.app"
+        adb = mumu / "Contents/MacOS/MuMu Android Device.app/Contents/MacOS/tools/adb"
+        adb.parent.mkdir(parents=True)
+        adb.touch(mode=0o755)
+        assert default_mumu_app((system_apps, user_apps)) == mumu
+        assert mumu_adb(mumu) == str(adb)
         generate(folder / "cert")
         assert prepare_server_tls(folder / "cert")[1]["server"]
         root = tk.Tk()
