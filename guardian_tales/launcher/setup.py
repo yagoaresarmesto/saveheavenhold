@@ -35,7 +35,10 @@ def _preflight(manifest, stage, save):
                 f"The size of {name} differs from the manifest. Download this part again."
             )
     if missing:
-        raise ValueError("Place these missing ZIP parts beside the manifest: " + ", ".join(missing))
+        detail = "Place these missing ZIP parts beside the manifest: " + ", ".join(missing)
+        if any(manifest.parent.glob("drive-download-*.zip")):
+            detail += ". Extract each drive-download ZIP and move the original part ZIPs beside the manifest."
+        raise ValueError(detail)
 
     # Nested ZIPs remain on disk alongside their expanded resources. Count each output once.
     files = dict(info["payload"])

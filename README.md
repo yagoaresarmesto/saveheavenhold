@@ -132,7 +132,7 @@ To finish, stop the bridge first with **Ctrl+C** and wait for **BRIDGE INACTIVE*
 
 With the supported content pack, the local lobby automatically displays your active game mode settings. Existing installations can update the project, restart the backend and local CDN, and reopen the game. See [local lobby notice](docs/client-integration.md#local-lobby-notice) for artwork and overrides.
 
-On Apple Silicon, the [macOS launcher preview](experiments/macos-launcher/README.md) runs the imported account with the stock APK on a dedicated, rooted MuMuPlayer Pro Android 12 instance. The [Mac emulator connectivity check](docs/macos-bridge.md) also supports loopback forwarding for clients configured for localhost.
+On Apple Silicon, the [Guardian Tales - Local Launcher for macOS](experiments/macos-launcher/README.md) runs the imported account with the stock APK on a dedicated, rooted MuMuPlayer Pro Android 12 instance. The [Mac emulator connectivity check](docs/macos-bridge.md) also supports loopback forwarding for clients configured for localhost.
 
 ## Current scope
 

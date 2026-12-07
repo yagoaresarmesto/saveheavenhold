@@ -202,12 +202,19 @@ def main(argv=None):
     parser.add_argument("--session-dir", type=Path, default=Path("local/mac-android-bridge"))
     parser.add_argument("--cert-dir", type=Path, default=Path("local/client-tls"))
     parser.add_argument("--cdn-port", type=int, default=18081)
+    parser.add_argument(
+        "--expected-identity", help="Require the Android installation selected by the launcher"
+    )
     parser.add_argument("--minutes", type=float, default=500)
     args = parser.parse_args(argv)
     if not 1 <= args.cdn_port <= 65535 or not 0 < args.minutes <= 500:
         parser.error("Use a valid CDN port and a duration greater than zero, up to 500 minutes")
     try:
         device = LocalDevice(adb_executable(args.adb), args.serial)
+        if args.expected_identity is not None and device.identity() != args.expected_identity:
+            raise ValueError(
+                "The ADB port now belongs to a different Android installation. Refresh MuMu."
+            )
         if args.action == "check":
             device.identity()
             release = device.inspect()

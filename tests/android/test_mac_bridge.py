@@ -81,11 +81,19 @@ class MacBridgeTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def cli(self, action):
+    def cli(self, action, *options):
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(io.StringIO()):
             android_bridge.main(
-                ["mac", action, "--serial", self.adb.serial, "--session-dir", str(self.folder)]
+                [
+                    "mac",
+                    action,
+                    "--serial",
+                    self.adb.serial,
+                    "--session-dir",
+                    str(self.folder),
+                    *options,
+                ]
             )
         return output.getvalue()
 
@@ -153,6 +161,13 @@ class MacBridgeTests(unittest.TestCase):
         self.adb.ports.clear()
         self.cli("restore")
         self.assertFalse(session.path.exists())
+
+    def test_play_rejects_reassigned_port_before_starting_bridge(self):
+        with patch.object(mac_play_bridge.MacPlayBridge, "run") as run:
+            with self.assertRaises(SystemExit):
+                self.cli("play", "--expected-identity", "different-installation")
+            run.assert_not_called()
+        self.assertFalse(list(self.folder.iterdir()))
 
     def test_play_dispatches_to_stock_client_bridge(self):
         with patch.object(mac_play_bridge.MacPlayBridge, "run") as run:

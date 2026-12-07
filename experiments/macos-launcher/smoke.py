@@ -284,6 +284,7 @@ def check_instance_list(folder):
         patch(
             "session.mumu_instances",
             side_effect=[
+                subprocess.TimeoutExpired("info", 10),
                 instances(stale),
                 instances(current),
                 instances(current),
@@ -321,7 +322,7 @@ def check_mac_session_worker(folder):
         patch("session.content_status", return_value=True),
         patch("session.require_free_ports"),
         patch("session.active_services", return_value=[(10100,), (18081,)]),
-        patch("session.LocalDevice"),
+        patch("session.LocalDevice") as connect,
         patch.object(session, "prepare_cert"),
         patch.object(session, "backend_health", return_value=health),
         patch.object(session, "spawn") as spawn,
@@ -330,6 +331,10 @@ def check_mac_session_worker(folder):
         session.start_mumu(adb, serial, lambda _: None)
         assert spawn.call_args.args[0] == "bridge"
         arguments = spawn.call_args.args[1]
+        assert (
+            arguments[arguments.index("--expected-identity") + 1]
+            == connect.return_value.identity.return_value
+        )
         assert arguments[:3] == ["android-bridge", "mac", "play"]
         assert arguments[arguments.index("--cert-dir") + 1] == session.cert
         assert session.initial_counters == health["counters"]
@@ -406,6 +411,9 @@ def main():
             with patch.object(Preview, "detect"):
                 preview = Preview(root, folder)
             root.update()
+            assert root.title() == "Guardian Tales - Local Launcher"
+            assert preview.version_label == "macOS 1.0 · Apple Silicon"
+            assert preview.settings_path.name == "preview-settings.json"
             assert not preview.profile_ready and preview.tabs.select() == str(preview.setup_page)
             preview.show_targets(["127.0.0.1:16448"], "127.0.0.1:16448")
             preview.select_target()

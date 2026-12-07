@@ -141,7 +141,12 @@ def ready_device(adb, serial, *, app=None, bundle=None, start_stopped=False):
     last_error = "Android is still starting."
     while time.monotonic() < deadline:
         if bundle:
-            index, _, _, serial = selected_instance()
+            try:
+                index, _, _, serial = selected_instance()
+            except subprocess.TimeoutExpired as error:
+                last_error = str(error)
+                time.sleep(1)
+                continue
             if not serial and start_stopped:
                 serial = open_instance(app, index, bundle)
                 start_stopped = False
@@ -195,6 +200,7 @@ class MacSession(Session):
             raise ValueError("Import the content pack and account in Setup first.")
         device = device or LocalDevice(adb, serial)
         device.inspect()
+        expected_identity = device.identity()
         require_free_ports((10100, 10500, 17657, 17658, 18081))
         status("Preparing local certificates…")
         with startup_step("Could not prepare the local certificates.", "Open data folder"):
@@ -260,6 +266,8 @@ class MacSession(Session):
                         adb,
                         "--serial",
                         serial,
+                        "--expected-identity",
+                        expected_identity,
                         "--cert-dir",
                         self.cert,
                         "--session-dir",

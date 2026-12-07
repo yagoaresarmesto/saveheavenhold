@@ -6,7 +6,7 @@ test "$(uname -s)-$(uname -m)" = Darwin-arm64
 out=${1:?Usage: bash experiments/macos-launcher/build.sh NEW_OUTPUT_DIRECTORY}
 mkdir "$out"
 out=$(cd "$out" && pwd)
-app="$out/SaveHeavenhold Preview.app"
+app="$out/Guardian Tales - Local Launcher.app"
 res="$app/Contents/Resources"
 mkdir -p "$res/tools" "$app/Contents/MacOS"
 tmp=$(mktemp -d)
@@ -45,7 +45,7 @@ if [[ "$openssl_macos" != "$min_macos" ]]; then
 fi
 codesign --force --sign - "$res/tools/openssl"
 cp "$openssl/LICENSE.txt" "$res/tools/LICENSE-OpenSSL.txt"
-clang -arch arm64 "-mmacosx-version-min=$min_macos" -O2 experiments/macos-launcher/main.c -o "$app/Contents/MacOS/SaveHeavenhold"
+clang -arch arm64 "-mmacosx-version-min=$min_macos" -O2 experiments/macos-launcher/main.c -o "$app/Contents/MacOS/GuardianTalesLauncher"
 codesign --force --sign - "$app"
 codesign --verify "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$out/SaveHeavenhold-macOS-arm64-preview.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip"

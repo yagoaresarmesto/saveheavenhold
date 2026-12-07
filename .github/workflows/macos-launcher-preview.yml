@@ -1,4 +1,4 @@
-name: macOS launcher preview
+name: Guardian Tales - Local Launcher (macOS)
 on:
   push:
     branches: [experiment/macos-launcher]
@@ -27,8 +27,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           mkdir "fresh install"
-          ditto -x -k mac-preview/SaveHeavenhold-macOS-arm64-preview.zip "fresh install"
-          cd "fresh install/SaveHeavenhold Preview.app"
+          ditto -x -k mac-preview/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip "fresh install"
+          cd "fresh install/Guardian Tales - Local Launcher.app"
           plutil -lint Contents/Info.plist
           codesign --verify .
           export PATH="$PWD/Contents/Resources/tools:/usr/bin:/bin"
@@ -36,6 +36,6 @@ jobs:
           Contents/Resources/runtime/bin/python3.11 -B "$GITHUB_WORKSPACE/experiments/macos-launcher/smoke.py" "$PWD"
       - uses: actions/upload-artifact@v4
         with:
-          name: SaveHeavenhold-macOS-arm64-preview
-          path: ${{ runner.temp }}/mac-preview/SaveHeavenhold-macOS-arm64-preview.zip
+          name: Guardian-Tales-Local-Launcher-1.0-macOS-arm64
+          path: ${{ runner.temp }}/mac-preview/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip
           if-no-files-found: error

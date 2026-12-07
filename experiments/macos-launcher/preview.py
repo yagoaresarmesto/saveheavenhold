@@ -28,6 +28,7 @@ from session import (
 from guardian_tales.launcher.appearance import MUTED
 from guardian_tales.launcher.session import SessionIssue
 from guardian_tales.launcher.ui import HOST, Launcher
+from guardian_tales.runtime.mac_play_bridge import MacMuMuDevice
 from guardian_tales.runtime.state_lock import StateLock
 
 WAITING_FOR_GAME = "Local routing and trust verified · Waiting for the game…"
@@ -51,8 +52,8 @@ def connection_progress(counters, baseline):
 class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
-    window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.7 · Apple Silicon"
+    window_title = "Guardian Tales - Local Launcher"
+    version_label = "macOS 1.0 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
@@ -297,13 +298,14 @@ class Preview(Launcher):
 
         def verify():
             device = ready_device(mumu_adb(self.app), serial, app=self.app, bundle=bundle)
-            return device, device.inspect(), self.verified_rows(bundle, device)
+            MacMuMuDevice(device).check_prerequisites()
+            return device, self.verified_rows(bundle, device)
 
         def checked(result):
-            device, release, rows = result
+            device, rows = result
             self.update_endpoint(bundle, device, rows)
             self.play_status.set(
-                f"{device.serial} · Android {release} · ARM64 · Guardian Tales 3.57.0 (431)"
+                f"{device.serial} · Android 12 · ARM64 · Guardian Tales 3.57.0 (431)"
             )
 
         self.task("Checking the selected instance…", verify, checked)
@@ -468,7 +470,7 @@ def main():
             root.deiconify()
             root.mainloop()
     except Exception as error:
-        messagebox.showerror("Mac launcher", str(error), parent=root)
+        messagebox.showerror(Preview.window_title, str(error), parent=root)
         root.destroy()
 
 

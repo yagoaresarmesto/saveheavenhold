@@ -22,6 +22,6 @@ int main(void) {
     setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
     setenv("PYTHONNOUSERSITE", "1", 1);
     execl(python, python, "-E", "-s", "-B", script, (char *)NULL);
-    perror("SaveHeavenhold Preview");
+    perror("Guardian Tales - Local Launcher");
     return 1;
 }
