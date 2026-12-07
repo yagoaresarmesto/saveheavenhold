@@ -42,6 +42,37 @@ def check_apks_install(folder):
             assert args[:-2] == [*device.server, "-t", "7", "install-multiple", "--pkg", PACKAGE]
             assert [Path(path).name for path in args[-2:]] == ["0.apk", "1.apk"]
 
+        base = str(folder / "base.apk")
+        split = str(folder / "split_config.arm64_v8a.apk")
+        device.call.return_value = b""
+        for paths, action in (
+            ((base,), "install"),
+            ((base, split), "install-multiple"),
+        ):
+            run.reset_mock()
+            device.inspect.reset_mock()
+            install_game("adb", "127.0.0.1:16448", paths)
+            run.assert_called_once()
+            assert run.call_args.args[0] == [
+                *device.server,
+                "-t",
+                "7",
+                action,
+                "--pkg",
+                PACKAGE,
+                *paths,
+            ]
+            device.inspect.assert_called_once_with()
+
+        run.reset_mock()
+        try:
+            install_game("adb", "127.0.0.1:16448", (archive, split))
+        except ValueError as error:
+            assert "Choose one .apks archive" in str(error)
+        else:
+            raise AssertionError("A mixed package selection should be rejected.")
+        run.assert_not_called()
+
         run.reset_mock()
         device.inspect.reset_mock()
         device.call.return_value = f"package:{PACKAGE}\n".encode()

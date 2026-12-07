@@ -63,13 +63,15 @@ def endpoint(value):
     return local_serial(value)
 
 
-def install_game(adb, serial, archive):
+def install_game(adb, serial, selection):
     device = LocalDevice(adb, serial)
     installed = device.call("shell", "pm", "list", "packages", "--user", "current", PACKAGE)
     if f"package:{PACKAGE}".encode() in installed.splitlines():
         device.inspect()
         return "Guardian Tales 3.57.0 (431) is already installed."
-    with apk_files([archive]) as packages:
+    if isinstance(selection, (str, os.PathLike)):
+        selection = [selection]
+    with apk_files(selection) as packages:
         action = "install-multiple" if len(packages) > 1 else "install"
         reply = subprocess.run(
             [*device.server, "-t", device.transport, action, "--pkg", PACKAGE, *packages],

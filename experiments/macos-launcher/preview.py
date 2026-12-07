@@ -42,11 +42,12 @@ class Preview:
         frame = ttk.Frame(root, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="SaveHeavenhold", font=("Helvetica", 22, "bold")).pack(anchor="w")
-        tabs = ttk.Notebook(frame)
-        tabs.pack(fill="both", expand=True, pady=12)
-        setup, play = (ttk.Frame(tabs, padding=14) for _ in range(2))
-        tabs.add(setup, text="Setup")
-        tabs.add(play, text="Play")
+        self.tabs = ttk.Notebook(frame)
+        self.tabs.pack(fill="both", expand=True, pady=12)
+        setup, play = (ttk.Frame(self.tabs, padding=14) for _ in range(2))
+        self.tabs.add(setup, text="Setup")
+        self.tabs.add(play, text="Play")
+        self.play_page = play
         self.profile_state = ttk.Label(setup)
         self.profile_state.pack(anchor="w")
         self.button(setup, "Choose Drive folder", self.drive)
@@ -64,7 +65,7 @@ class Preview:
         bar = ttk.Frame(play)
         bar.pack(anchor="w", pady=6)
         self.button(bar, "Refresh MuMu", self.refresh, side="left")
-        self.button(bar, "Install .apks", self.install, side="left")
+        self.button(bar, "Install APK files", self.install, side="left")
         self.button(bar, "Check instance", self.check, side="left")
         self.button(play, "Start local MuMu session", self.start_mumu)
         self.button(play, "Start server only", self.start_host)
@@ -77,7 +78,7 @@ class Preview:
         ttk.Label(frame, textvariable=self.status, wraplength=510).pack(anchor="w")
         self.render()
         if self.ready():
-            tabs.select(play)
+            self.tabs.select(play)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
         if self.app.is_dir():
@@ -189,12 +190,14 @@ class Preview:
 
         self.task("Looking for MuMu instances…", lambda: endpoints(mumu_adb(self.app)), found)
 
-    def device_task(self, title, action):
+    def device_task(self, title, action, confirm=None):
         try:
             serial = endpoint(self.serial.get())
             adb = mumu_adb(self.app)
         except Exception as error:
             self.status.set(str(error))
+            return
+        if confirm and not confirm(serial):
             return
         self.remember()
         self.task(title, lambda: action(adb, serial))
@@ -207,13 +210,21 @@ class Preview:
         self.device_task("Checking the selected instance…", check)
 
     def install(self):
-        path = filedialog.askopenfilename(filetypes=[("Android package set", "*.apks")])
-        if path and messagebox.askyesno(
-            "Install game", f"Install {Path(path).name} on {self.serial.get()}?"
-        ):
-            self.device_task(
-                "Installing the game…", lambda adb, serial: install_game(adb, serial, path)
-            )
+        paths = filedialog.askopenfilenames(
+            parent=self.root,
+            title="Select one .apks archive or the base APK and its splits",
+            filetypes=[("Android game packages", ("*.apks", "*.apk")), ("All files", "*")],
+        )
+        if not paths:
+            return
+        selection = Path(paths[0]).name if len(paths) == 1 else f"{len(paths)} selected files"
+        self.device_task(
+            "Installing the game…",
+            lambda adb, serial: install_game(adb, serial, paths),
+            confirm=lambda serial: messagebox.askyesno(
+                "Install game", f"Install {selection} on {serial}?", parent=self.root
+            ),
+        )
 
     def drive(self):
         directory = filedialog.askdirectory(title="Choose Drive folder")
@@ -247,9 +258,14 @@ class Preview:
                 install_content(manifest, self.session.content, save=save, progress=progress)
             elif save:
                 import_account(save, self.session.state)
-            return "Game files and account ready."
+            if not self.ready():
+                raise ValueError("Setup is incomplete. Check your game files and local account.")
 
-        self.task("Checking the Drive folder…", prepare)
+        def prepared(_):
+            self.tabs.select(self.play_page)
+            self.status.set("Game files and account ready.")
+
+        self.task("Checking the Drive folder…", prepare, prepared)
 
     def export(self):
         path = filedialog.asksaveasfilename(
