@@ -3,15 +3,51 @@
 
 import json
 import platform
+import subprocess
 import sys
 import tempfile
 import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from UnityPy.export.Texture2DConverter import astc
 
 from guardian_tales.runtime.client_cert import generate, prepare_server_tls
+
+
+def check_apks_install(folder):
+    from session import PACKAGE, install_game
+
+    archive = folder / "test.apks"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("base.apk", b"base")
+        bundle.writestr("split_config.arm64_v8a.apk", b"split")
+
+    with patch("session.LocalDevice") as local_device, patch("session.subprocess.run") as run:
+        device = local_device.return_value
+        device.server = ["adb", "-H", "127.0.0.1", "-P", "5037"]
+        device.transport = "7"
+        run.return_value = subprocess.CompletedProcess([], 0, stdout="Success\n", stderr="")
+        for listing in (b"", f"package:{PACKAGE}.other\n".encode()):
+            run.reset_mock()
+            device.call.reset_mock()
+            device.call.return_value = listing
+            install_game("adb", "127.0.0.1:16448", archive)
+            device.call.assert_called_once_with(
+                "shell", "pm", "list", "packages", "--user", "current", PACKAGE
+            )
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            assert args[:-2] == [*device.server, "-t", "7", "install-multiple", "--pkg", PACKAGE]
+            assert [Path(path).name for path in args[-2:]] == ["0.apk", "1.apk"]
+
+        run.reset_mock()
+        device.inspect.reset_mock()
+        device.call.return_value = f"package:{PACKAGE}\n".encode()
+        assert "already installed" in install_game("adb", "127.0.0.1:16448", archive)
+        device.inspect.assert_called_once_with()
+        run.assert_not_called()
 
 
 def main():
@@ -35,6 +71,7 @@ def main():
     assert astc(block, 4, 4, (4, 4)).getpixel((0, 0)) == (255, 0, 0, 255)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
+        check_apks_install(folder)
         system_apps = folder / "Applications"
         user_apps = folder / "User" / "Applications"
         (system_apps / "MuMuPlayer.app").mkdir(parents=True)
