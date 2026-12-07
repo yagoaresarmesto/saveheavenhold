@@ -24,13 +24,13 @@ To keep a portable copy of your progress, stop the session and choose **Setup �
 
 ## macOS launcher quick start
 
-**Guardian Tales - Local Launcher 1.0** runs on Apple Silicon Macs with macOS 13 or later. The app includes Python, the local backend and the dashboard. [Download the macOS 1.0 ZIP](https://github.com/yagoaresarmesto/saveheavenhold/releases/download/launcher-mac-3/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip)
+**Guardian Tales - Local Launcher 1.0** runs on Apple Silicon Macs with macOS 13 or later. The app includes Python, the local backend and the dashboard. [Download the macOS 1.0 ZIP](https://github.com/yagoaresarmesto/saveheavenhold/releases/download/launcher-mac-6/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip)
 
 1. Extract the ZIP and open **Guardian Tales - Local Launcher.app**. This build uses an ad-hoc signature. [Apple’s guide to opening a trusted app](https://support.apple.com/en-us/102445)
 2. In **Setup → Choose Drive folder**, select the folder containing the content manifest, the original ZIP parts and your save ZIP.
 3. To play, install MuMuPlayer Pro and choose **Create new instance…** from the destination menu, or select an existing dedicated Android 12 instance. Use **Prepare instance** to install the matching game package, then select **Play**. Choose **Login as Guest** if prompted to load your imported account.
 
-If you used the 0.7 preview, version 1.0 reuses your save, content and selected instance. [Full macOS launcher guide](experiments/macos-launcher/README.md)
+To update from the original macOS 1.0 (build 3), quit the launcher and replace the app once with the download above. From build 6, stop the session and click **Check for updates** to install newer builds. The launcher reuses your save, content and selected instance, including profiles from the 0.7 preview. [Full macOS launcher guide](experiments/macos-launcher/README.md)
 
 ## Inventory editor
 
