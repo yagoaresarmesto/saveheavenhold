@@ -14,11 +14,13 @@ from guardian_tales.launcher.session import (
     apk_files,
     open_game_activity,
     require_free_ports,
+    startup_step,
 )
 from guardian_tales.launcher.setup import content_status
 from guardian_tales.runtime.android_bridge import PACKAGE
-from guardian_tales.runtime.mac_bridge import LocalDevice, local_serial
+from guardian_tales.runtime.mac_bridge import LocalDevice, local_serial, restore_mac_session
 from guardian_tales.runtime.service_control import active_services
+from guardian_tales.runtime.state_lock import StateLock
 
 
 def mumu_adb(app):
@@ -99,7 +101,8 @@ def mumu_instances(app):
 
 def create_instance(app):
     tool = Path(app) / "Contents/MacOS/mumutool"
-    row = mumu_command(tool, "create", "--type", "phone", timeout=180)
+    settings = json.dumps({"vmRootEnable": True, "systemWritable": False})
+    row = mumu_command(tool, "create", "--type", "phone", "--setting", settings, timeout=180)
     if not isinstance(row, dict) or type(row.get("index")) is not int or not row.get("bundle_path"):
         raise ValueError("Refresh MuMu and select the new instance by name.")
     return row["index"], row["bundle_path"]
@@ -168,19 +171,21 @@ def install_game(adb, serial, selection, *, device=None):
 
 
 class MacSession(Session):
-    """Reuse the host services, worker lifecycle and Mac-only forwarding contract."""
+    """Run the host services and the temporary MuMu stock-client bridge."""
 
     def start_mumu(self, adb, serial, status, *, device=None):
         if self.workers:
             raise ValueError("Stop the current session first.")
-        if self.recovery.exists():
+        if self.bridge_record().get("active"):
             raise ValueError("Restore the previous connection on the original instance first.")
         if not content_status(self.content) or not (self.state / "server.sqlite3").is_file():
             raise ValueError("Import the content pack and account in Setup first.")
         device = device or LocalDevice(adb, serial)
         device.inspect()
         require_free_ports((10100, 10500, 17657, 17658, 18081))
-        self.prepare_cert()
+        status("Preparing local certificates…")
+        with startup_step("Could not prepare the local certificates.", "Open data folder"):
+            self.prepare_cert()
         refs = self.content / "reference"
         try:
             status("Starting the game backend and content server…")
@@ -224,32 +229,38 @@ class MacSession(Session):
                 lambda: any(port == 18081 for port, *_ in active_services("cdn", self.content)),
                 deadline,
             )
-            status("Checking the local backend from Android…")
-            self.spawn(
-                "bridge",
-                [
-                    "android-bridge",
-                    "mac",
-                    "run",
-                    "--adb",
-                    adb,
-                    "--serial",
-                    serial,
-                    "--cert-dir",
-                    self.cert,
-                    "--session-dir",
-                    self.bridge,
-                    "--cdn-port",
-                    18081,
-                ],
-            )
-            self.wait_for(
-                lambda: "LOCAL PORTS READY:"
-                in (self.logs / "bridge.log").read_text(errors="replace"),
-                deadline,
-            )
+            health = self.backend_health()
+            if health.get("imported_account") is not True:
+                raise ValueError(
+                    "The local backend did not load the imported account. Check Setup."
+                )
+            status("Applying temporary local routing and certificate trust in MuMu…")
+            log = self.logs / "bridge.log"
+            with startup_step("The local game bridge did not become ready.", log=log):
+                self.spawn(
+                    "bridge",
+                    [
+                        "android-bridge",
+                        "mac",
+                        "play",
+                        "--adb",
+                        adb,
+                        "--serial",
+                        serial,
+                        "--cert-dir",
+                        self.cert,
+                        "--session-dir",
+                        self.bridge,
+                        "--cdn-port",
+                        18081,
+                    ],
+                )
+                self.wait_for(
+                    lambda: "MAC PLAY SESSION READY:" in log.read_text(errors="replace"),
+                    time.monotonic() + 180,
+                )
             self.panel_port = 17658
-            self.initial_counters = self.backend_health()["counters"]
+            self.initial_counters = health["counters"]
             self.game_device = device
         except BaseException:
             self.stop()
@@ -276,16 +287,11 @@ class MacSession(Session):
         open_game_activity(self.game_device.serial, self.game_device.call)
 
     def bridge_record(self):
-        return {"active": self.recovery.is_file()}
-
-    @property
-    def recovery(self):
-        return self.bridge / "mac-forward.json"
+        if (self.bridge / "mac-forward.json").is_file():
+            return {"active": True}
+        return super().bridge_record()
 
     def restore_device(self, adb, serial):
-        from guardian_tales.runtime.mac_bridge import ForwardSession
-        from guardian_tales.runtime.state_lock import StateLock
-
         with StateLock(self.bridge):
-            ForwardSession(self.bridge, LocalDevice(adb, serial)).restore()
+            restore_mac_session(self.bridge, LocalDevice(adb, serial), self.cert, 18081)
         return "The selected instance’s local connection has been restored."

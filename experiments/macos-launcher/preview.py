@@ -26,11 +26,12 @@ from session import (
 )
 
 from guardian_tales.launcher.appearance import MUTED
+from guardian_tales.launcher.session import SessionIssue
 from guardian_tales.launcher.ui import HOST, Launcher
 from guardian_tales.runtime.mac_bridge import LocalDevice
 from guardian_tales.runtime.state_lock import StateLock
 
-WAITING_FOR_GAME = "Bridge ready · Waiting for the game to contact the local server…"
+WAITING_FOR_GAME = "Local routing and trust verified · Waiting for the game…"
 
 
 def connection_progress(counters, baseline):
@@ -52,7 +53,7 @@ class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.5 · Apple Silicon"
+    version_label = "macOS preview 0.6 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
@@ -162,7 +163,7 @@ class Preview(Launcher):
     def create_instance(self):
         if not messagebox.askokcancel(
             "Create MuMu instance",
-            "Create a new Android instance in MuMuPlayer Pro?",
+            "Create a dedicated MuMu instance with Root Access and a read-only system disk?",
             parent=self.root,
         ):
             return
@@ -343,7 +344,11 @@ class Preview(Launcher):
                 if launch:
                     self.session.start_mumu(adb, serial, self.report, device=device)
                     self.report("Opening Guardian Tales…")
-                    self.session.open_game()
+                    try:
+                        self.session.open_game()
+                    except SessionIssue as error:
+                        self.session.stop()
+                        raise SessionIssue(str(error), "Retry", log=error.log) from error
                     return f"Guardian Tales opened on {serial}."
                 return f"Guardian Tales 3.57.0 (431) verified on {name} ({serial})."
 
@@ -369,12 +374,13 @@ class Preview(Launcher):
         if serial in self.stopped_targets:
             self.prepare_instance(launch=True)
             return
-        confirmation = [self.settings.get("mumu_bundle"), serial]
+        confirmation = ["local-play", self.settings.get("mumu_bundle"), serial]
         if self.settings.get("confirmed") != confirmation:
             if not messagebox.askokcancel(
                 "Play on MuMu",
-                f"Open Guardian Tales on {serial}? The launcher starts the local server "
-                "and opens the installed game. The game uses the service addresses configured in this instance.",
+                f"Play Guardian Tales on {target[1]} ({serial})? Use a dedicated test instance. "
+                "Play temporarily changes its routing and certificate trust and blocks external "
+                "traffic during the session. Stop session restores the instance.",
                 parent=self.root,
             ):
                 return
@@ -392,7 +398,7 @@ class Preview(Launcher):
                 message = "Local game connection status is unavailable."
             if not message:
                 message = (
-                    "Android reached the backend. No local configuration or game session request received yet."
+                    "Local routing and trust verified. Waiting for the game's first local request."
                     if time.monotonic() - started >= 15
                     else WAITING_FOR_GAME
                 )

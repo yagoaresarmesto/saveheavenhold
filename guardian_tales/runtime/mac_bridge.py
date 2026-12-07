@@ -26,18 +26,15 @@ def adb_executable(override):
     if override:
         paths = [Path(override).expanduser()]
     else:
-        bundle = Path("/Applications/MuMuPlayer.app/Contents/MacOS")
         installed = shutil.which("adb")
         paths = [Path(installed)] if installed else []
         if os.environ.get("ANDROID_HOME"):
             paths.append(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb")
-        paths.extend(
-            [
-                Path.home() / "Library/Android/sdk/platform-tools/adb",
-                bundle / "MuMuPlayerPro.app/Contents/MacOS/tools/adb",
-                bundle / "MuMuEmulator.app/Contents/MacOS/tools/adb",
-            ]
-        )
+        paths.append(Path.home() / "Library/Android/sdk/platform-tools/adb")
+        for folder in (Path("/Applications"), Path.home() / "Applications"):
+            paths.extend(
+                sorted(folder.glob("MuMu*.app/Contents/MacOS/*.app/Contents/MacOS/tools/adb"))
+            )
     for path in paths:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path.resolve())
@@ -188,9 +185,18 @@ class ForwardSession:
         self.path.unlink()
 
 
+def restore_mac_session(directory, device, cert_dir, cdn_port):
+    from .mac_play_bridge import MacPlayBridge
+
+    record = directory / "session.json"
+    if record.is_file() and json.loads(record.read_text(encoding="utf-8")).get("active"):
+        MacPlayBridge(directory, device, cert_dir, cdn_port).restore()
+    ForwardSession(directory, device).restore()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="guardian_tales android-bridge mac", description=__doc__)
-    parser.add_argument("action", choices=("check", "run", "restore"))
+    parser.add_argument("action", choices=("check", "run", "play", "restore"))
     parser.add_argument("--serial", required=True, type=local_serial)
     parser.add_argument("--adb", type=Path, help="Path to the Mac adb executable")
     parser.add_argument("--session-dir", type=Path, default=Path("local/mac-android-bridge"))
@@ -212,7 +218,16 @@ def main(argv=None):
         with StateLock(args.session_dir):
             session = ForwardSession(args.session_dir, device)
             if args.action == "restore":
-                session.restore()
+                restore_mac_session(args.session_dir, device, args.cert_dir, args.cdn_port)
+            elif args.action == "play":
+                from .mac_play_bridge import MacPlayBridge
+
+                if session.path.exists():
+                    raise ValueError("Restore the previous Mac forwarding session first")
+                MacPlayBridge(args.session_dir, device, args.cert_dir, args.cdn_port).run(
+                    args.minutes
+                )
+                return
             else:
                 device.inspect()
                 preflight(args.cert_dir, args.cdn_port)

@@ -260,7 +260,9 @@ def check_instance_list(folder):
     with patch("session.subprocess.run") as run:
         run.return_value = reply({"errcode": 0, "return": rows[0]})
         assert create_instance(app) == (4, "/new")
-        assert run.call_args.args[0] == [tool, "create", "--type", "phone"]
+        command = run.call_args.args[0]
+        assert command[:-1] == [tool, "create", "--type", "phone", "--setting"]
+        assert json.loads(command[-1]) == {"vmRootEnable": True, "systemWritable": False}
         run.return_value = reply({"errcode": 0, "return": {}})
         with TestCase().assertRaisesRegex(ValueError, "select the new instance"):
             create_instance(app)
@@ -272,6 +274,37 @@ def check_instance_list(folder):
         device.return_value.call.side_effect = [RuntimeError("offline"), b"0", b"1"]
         assert ready_device("adb", "127.0.0.1:16448") is device.return_value
         assert device.call_count == 3
+
+
+def check_mac_session_worker(folder):
+    from session import MacSession
+
+    session = MacSession(folder / "play-worker")
+    session.state.mkdir(parents=True)
+    (session.state / "server.sqlite3").touch()
+    session.logs.mkdir()
+    (session.logs / "bridge.log").write_text("MAC PLAY SESSION READY: synthetic bridge\n")
+    adb, serial = "adb", "127.0.0.1:16448"
+    health = {"imported_account": True, "counters": {"handshakes": 5}}
+
+    with (
+        patch("session.content_status", return_value=True),
+        patch("session.require_free_ports"),
+        patch("session.active_services", return_value=[(10100,), (18081,)]),
+        patch("session.LocalDevice"),
+        patch.object(session, "prepare_cert"),
+        patch.object(session, "backend_health", return_value=health),
+        patch.object(session, "spawn") as spawn,
+        patch.object(session, "wait_for") as wait_for,
+    ):
+        session.start_mumu(adb, serial, lambda _: None)
+        assert spawn.call_args.args[0] == "bridge"
+        arguments = spawn.call_args.args[1]
+        assert arguments[:3] == ["android-bridge", "mac", "play"]
+        assert arguments[arguments.index("--cert-dir") + 1] == session.cert
+        assert session.initial_counters == health["counters"]
+        assert wait_for.call_count == 3
+        assert all(call.args[0]() for call in wait_for.call_args_list)
 
 
 def main():
@@ -322,6 +355,7 @@ def main():
         check_game_progress()
         check_apks_install(folder)
         check_instance_list(folder)
+        check_mac_session_worker(folder)
         system_apps = folder / "Applications"
         user_apps = folder / "User" / "Applications"
         (system_apps / "MuMuPlayer.app").mkdir(parents=True)

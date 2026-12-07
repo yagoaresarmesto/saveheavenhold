@@ -243,7 +243,13 @@ class Bridge:
         ):
             self.record["reverse_ports"].append(port)
             self.save()
-            d.adb("reverse", "tcp:" + str(port), "tcp:" + str(target))
+            try:
+                d.adb("reverse", "tcp:" + str(port), "tcp:" + str(target))
+            except RuntimeError as error:
+                if "cannot rebind" in str(error).lower():
+                    self.record["reverse_ports"].pop()
+                    self.save()
+                raise
         self.record["network_started"] = True
         self.save()
         chain = self.record["chain"]
@@ -256,6 +262,7 @@ class Bridge:
             d.root(program + " -I OUTPUT 1 -j " + chain)
         self.record["ready"] = True
         self.save()
+        return ca
 
     def restore(self):
         if not self.record.get("active"):

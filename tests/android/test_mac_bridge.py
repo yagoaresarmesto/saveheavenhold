@@ -9,9 +9,9 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from guardian_tales.runtime import android_bridge, mac_bridge
+from guardian_tales.runtime import android_bridge, mac_bridge, mac_play_bridge
 
 
 class FakeAdb:
@@ -153,3 +153,91 @@ class MacBridgeTests(unittest.TestCase):
         self.adb.ports.clear()
         self.cli("restore")
         self.assertFalse(session.path.exists())
+
+    def test_play_dispatches_to_stock_client_bridge(self):
+        with patch.object(mac_play_bridge.MacPlayBridge, "run") as run:
+            self.cli("play")
+        run.assert_called_once_with(500)
+
+
+class MacPlayBridgeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.ca = self.folder / "01234567.0"
+        self.ca.write_bytes(b"public CA")
+        self.connection = Mock(spec=mac_bridge.LocalDevice)
+        self.connection.serial = FakeAdb.serial
+        self.connection.server = ["adb", "-H", "127.0.0.1", "-P", "5037"]
+        self.connection.transport = "7"
+        self.connection.identity.return_value = "synthetic identity"
+        self.bridge = mac_play_bridge.MacPlayBridge(
+            self.folder, self.connection, self.folder, 18081
+        )
+
+    def test_mac_rules_use_mangle_and_reverse_never_rebinds(self):
+        rule = mac_play_bridge.MUMU_SYSTEM_RULE
+        with patch.object(
+            mac_play_bridge, "command", return_value=SimpleNamespace(stdout=rule * 2)
+        ) as command:
+            device = self.bridge.device
+            self.assertEqual(device.root("iptables -S OUTPUT"), rule)
+            self.assertEqual(command.call_args.args[0][-1], "iptables -t mangle -S OUTPUT")
+            device.root("ip6tables -A example -j REJECT")
+            self.assertEqual(
+                command.call_args.args[0][-1], "ip6tables -t mangle -A example -j DROP"
+            )
+            device.adb("reverse", "tcp:18080", "tcp:18081")
+            self.assertEqual(
+                command.call_args.args[0][5:],
+                ["-t", "7", "reverse", "--no-rebind", "tcp:18080", "tcp:18081"],
+            )
+
+    def test_zygote_must_see_public_ca_before_session_is_ready(self):
+        self.bridge.record["chain"] = "GT357_test"
+        self.connection.mappings.return_value = {
+            f"tcp:{p}": f"tcp:{t}" for p, t in mac_bridge.port_pairs(18081).items()
+        }
+        trust = f"{android_bridge.CERTS}/{self.ca.name}"
+        hosts = android_bridge.HOSTS_FILE
+        replies = {
+            f"ping -c 1 -W 1 {host}": f"PING {host} (127.0.0.1)".encode()
+            for host in android_bridge.HOSTS[1:]
+        }
+        replies.update(
+            {
+                "pidof zygote64 zygote": b"42",
+                f"cat {hosts}": b"local hosts",
+                f"cat {trust}": b"public CA",
+                f"cat /proc/42/root{hosts}": b"local hosts",
+                f"cat /proc/42/root{trust}": b"other CA",
+            }
+        )
+        with (
+            patch.object(self.bridge, "check_isolation"),
+            patch.object(self.bridge.device, "root", side_effect=replies.__getitem__),
+        ):
+            with self.assertRaisesRegex(ValueError, "Android apps cannot see.*CA"):
+                self.bridge.check_ready(self.ca)
+            self.connection.check_health.assert_not_called()
+            replies[f"cat /proc/42/root{trust}"] = b"public CA"
+            self.connection.call.return_value = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n"
+            self.bridge.check_ready(self.ca)
+            self.connection.check_health.assert_called_once()
+
+    def test_failed_checks_restore_the_session_before_opening_game(self):
+        def partial_start():
+            self.bridge.record["active"] = True
+            raise ValueError("Android apps cannot see the temporary local CA")
+
+        output = io.StringIO()
+        with (
+            patch.object(self.bridge, "start", side_effect=partial_start),
+            patch.object(self.bridge, "restore") as restore,
+            redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(ValueError, "temporary local CA"):
+                self.bridge.run(30)
+        restore.assert_called_once_with()
+        self.assertNotIn("MAC PLAY SESSION READY", output.getvalue())
