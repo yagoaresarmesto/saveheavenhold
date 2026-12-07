@@ -3,6 +3,7 @@
 Run a private Guardian Tales save on your PC, open it in the Android client, and use a browser dashboard to manage your roster or set up a practice battle. The supported build is **Guardian Tales 3.57.0, Google Play, European service (version code 431)**. Each backend serves one local account.
 
 - **Playing on Windows?** Start with the [Windows launcher quick start](#windows-launcher-quick-start).
+- **Playing on an Apple Silicon Mac?** Start with the [macOS launcher 1.0 quick start](#macos-launcher-quick-start).
 - **Running from source?** Follow the [imported-account setup](#set-up-an-imported-account).
 - **Already playing locally?** Jump to the [inventory editor](#inventory-editor) or the [seven game-mode tabs](#game-modes).
 - **Checking whether something works in-game?** See [current scope](#current-scope) for the difference between Android observations and host tests.
@@ -20,6 +21,16 @@ The portable launcher includes Python, the local server and the web dashboard. T
 For later sessions, open the same `Launcher.exe`. To update the launcher and bundled backend to the latest published version from `main`, stop the session and click **Check for updates**. Your save, resources and emulator selection stay in `Player data`. [Full launcher guide](docs/windows-launcher-preview.md)
 
 To keep a portable copy of your progress, stop the session and choose **Setup → Local account → Export save ZIP**. Save it outside the launcher folder. In a fresh installation, restore it with **Setup → Select save ZIP** and supply the game files separately.
+
+## macOS launcher quick start
+
+**Guardian Tales - Local Launcher 1.0** runs on Apple Silicon Macs with macOS 13 or later. The app includes Python, the local backend and the dashboard. [Download the macOS 1.0 ZIP](https://github.com/yagoaresarmesto/saveheavenhold/releases/download/launcher-mac-3/Guardian-Tales-Local-Launcher-1.0-macOS-arm64.zip)
+
+1. Extract the ZIP and open **Guardian Tales - Local Launcher.app**. This build uses an ad-hoc signature. [Apple’s guide to opening a trusted app](https://support.apple.com/en-us/102445)
+2. In **Setup → Choose Drive folder**, select the folder containing the content manifest, the original ZIP parts and your save ZIP.
+3. To play, install MuMuPlayer Pro and choose **Create new instance…** from the destination menu, or select an existing dedicated Android 12 instance. Use **Prepare instance** to install the matching game package, then select **Play**. Choose **Login as Guest** if prompted to load your imported account.
+
+If you used the 0.7 preview, version 1.0 reuses your save, content and selected instance. [Full macOS launcher guide](experiments/macos-launcher/README.md)
 
 ## Inventory editor
 
