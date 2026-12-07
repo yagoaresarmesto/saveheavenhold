@@ -275,6 +275,36 @@ def check_instance_list(folder):
         assert ready_device("adb", "127.0.0.1:16448") is device.return_value
         assert device.call_count == 3
 
+    stale, current = "127.0.0.1:26720", "127.0.0.1:26721"
+
+    def instances(port):
+        return [(3, "Launcher", "/selected", port), (4, "Other", "/other", stale)]
+
+    with (
+        patch(
+            "session.mumu_instances",
+            side_effect=[
+                instances(stale),
+                instances(current),
+                instances(current),
+                instances(current),
+            ],
+        ),
+        patch("session.LocalDevice") as connect,
+        patch("session.time.sleep"),
+    ):
+        connect.return_value.call.return_value = b"1"
+        assert ready_device("adb", stale, app=app, bundle="/selected") is connect.return_value
+        assert [c.args[1] for c in connect.call_args_list] == [stale, current]
+
+    with (
+        patch("session.mumu_instances", return_value=instances(current)),
+        patch("session.LocalDevice") as connect,
+    ):
+        with TestCase().assertRaisesRegex(ValueError, "removed"):
+            ready_device("adb", stale, app=app, bundle="/deleted")
+        connect.assert_not_called()
+
 
 def check_mac_session_worker(folder):
     from session import MacSession

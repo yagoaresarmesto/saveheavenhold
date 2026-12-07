@@ -28,7 +28,6 @@ from session import (
 from guardian_tales.launcher.appearance import MUTED
 from guardian_tales.launcher.session import SessionIssue
 from guardian_tales.launcher.ui import HOST, Launcher
-from guardian_tales.runtime.mac_bridge import LocalDevice
 from guardian_tales.runtime.state_lock import StateLock
 
 WAITING_FOR_GAME = "Local routing and trust verified · Waiting for the game…"
@@ -53,7 +52,7 @@ class Preview(Launcher):
     session_class = MacSession
     settings_name = "preview-settings.json"
     window_title = "SaveHeavenhold · Mac preview"
-    version_label = "macOS preview 0.6 · Apple Silicon"
+    version_label = "macOS preview 0.7 · Apple Silicon"
 
     def __init__(self, root, profile):
         self.observed_device = None
@@ -171,15 +170,14 @@ class Preview(Launcher):
 
     def boot_instance(self, index=None, bundle=None, *, then=None):
         def boot():
-            if index is None:
-                new_index, new_bundle = create_instance(self.app)
+            target_index, target_bundle = index, bundle
+            if target_index is None:
+                target_index, target_bundle = create_instance(self.app)
                 self.report("Starting the new Android instance…")
-                serial = open_instance(self.app, new_index, new_bundle)
-            else:
-                serial = open_instance(self.app, index, bundle)
+            serial = open_instance(self.app, target_index, target_bundle)
             self.report("Waiting for Android to finish starting…")
-            ready_device(mumu_adb(self.app), serial)
-            return serial, mumu_instances(self.app)
+            device = ready_device(mumu_adb(self.app), serial, app=self.app, bundle=target_bundle)
+            return device.serial, self.verified_rows(target_bundle, device)
 
         def opened(result):
             serial, self.instances = result
@@ -227,7 +225,7 @@ class Preview(Launcher):
             )
             select = preferred
             saved_bundle = self.settings.get("mumu_bundle")
-            if saved_bundle and self.instances:
+            if saved_bundle:
                 select = next(
                     (
                         serial or bundle
@@ -239,6 +237,8 @@ class Preview(Launcher):
             elif len(rows) == 1 and preferred == HOST and "target" not in self.settings:
                 select = rows[0]
             self.show_targets(rows, select)
+            if any(select == (serial or bundle) for _, _, bundle, serial in self.instances):
+                self.select_target()
 
         notice = (
             self.mumu_status if self.tabs.select() == str(self.setup_page) else self.play_status
@@ -279,14 +279,42 @@ class Preview(Launcher):
                     break
         super().select_target(event)
 
+    def update_endpoint(self, bundle, device, rows):
+        if bundle:
+            native_keys = {serial or path for _, _, path, serial in self.instances}
+            manual = [
+                key
+                for key in self.choices
+                if key != HOST and key not in native_keys and key not in self.offline
+            ]
+            self.instances = rows
+            self.show_targets(manual, device.serial)
+            self.select_target()
+
     def check(self):
         serial, _ = self.selection()
+        bundle = self.settings.get("mumu_bundle")
 
         def verify():
-            release = LocalDevice(mumu_adb(self.app), serial).inspect()
-            return f"{serial} · Android {release} · ARM64 · Guardian Tales 3.57.0 (431)"
+            device = ready_device(mumu_adb(self.app), serial, app=self.app, bundle=bundle)
+            return device, device.inspect(), self.verified_rows(bundle, device)
 
-        self.task("Checking the selected instance…", verify)
+        def checked(result):
+            device, release, rows = result
+            self.update_endpoint(bundle, device, rows)
+            self.play_status.set(
+                f"{device.serial} · Android {release} · ARM64 · Guardian Tales 3.57.0 (431)"
+            )
+
+        self.task("Checking the selected instance…", verify, checked)
+
+    def verified_rows(self, bundle, device):
+        if not bundle:
+            return []
+        rows = mumu_instances(self.app)
+        if not any(row[2] == bundle and row[3] == device.serial for row in rows):
+            raise ValueError("The selected MuMu instance moved. Retry the operation.")
+        return rows
 
     def apks(self):
         self.prepare_instance(launch=False)
@@ -303,22 +331,18 @@ class Preview(Launcher):
 
         def inspect():
             adb = mumu_adb(self.app)
-            device = ready_device(adb, serial)
-            if bundle and not any(
-                row_bundle == bundle and address == serial
-                for _, _, row_bundle, address in mumu_instances(self.app)
-            ):
-                raise ValueError(
-                    "The selected MuMu instance moved. Refresh MuMu and select it again."
-                )
+            device = ready_device(adb, serial, app=self.app, bundle=bundle, start_stopped=True)
+            rows = self.verified_rows(bundle, device)
             identity = device.identity()
             installed = game_installed(device)
             if installed:
                 device.inspect()
-            return adb, device, identity, installed
+            return adb, device, identity, installed, rows
 
         def inspected(result):
-            adb, device, identity, installed = result
+            adb, device, identity, installed, rows = result
+            serial = device.serial
+            self.update_endpoint(bundle, device, rows)
             paths = ()
             if not installed:
                 paths = filedialog.askopenfilenames(
@@ -361,10 +385,15 @@ class Preview(Launcher):
         if target and messagebox.askyesno(
             "Restore MuMu", f"Restore this connection on {target[0]}?", parent=self.root
         ):
-            self.task(
-                "Restoring MuMu…",
-                lambda: self.session.restore_device(mumu_adb(self.app), target[0]),
-            )
+            bundle = self.settings.get("mumu_bundle")
+
+            def restore_selected():
+                device = ready_device(
+                    mumu_adb(self.app), target[0], app=self.app, bundle=bundle, start_stopped=True
+                )
+                return self.session.restore_device(device)
+
+            self.task("Restoring MuMu…", restore_selected)
 
     def start(self):
         target = self.selection()
@@ -374,11 +403,11 @@ class Preview(Launcher):
         if serial in self.stopped_targets:
             self.prepare_instance(launch=True)
             return
-        confirmation = ["local-play", self.settings.get("mumu_bundle"), serial]
+        confirmation = ["local-play", self.settings.get("mumu_bundle") or serial]
         if self.settings.get("confirmed") != confirmation:
             if not messagebox.askokcancel(
                 "Play on MuMu",
-                f"Play Guardian Tales on {target[1]} ({serial})? Use a dedicated test instance. "
+                f"Play Guardian Tales on {target[1]}? Use a dedicated test instance. "
                 "Play temporarily changes its routing and certificate trust and blocks external "
                 "traffic during the session. Stop session restores the instance.",
                 parent=self.root,

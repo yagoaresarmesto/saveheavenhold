@@ -130,14 +130,27 @@ def open_instance(app, index, bundle):
     raise ValueError("MuMu has not reported an ADB address. Wait for Android and refresh MuMu.")
 
 
-def ready_device(adb, serial):
+def ready_device(adb, serial, *, app=None, bundle=None, start_stopped=False):
+    def selected_instance():
+        rows = [row for row in mumu_instances(app) if row[2] == bundle]
+        if len(rows) != 1:
+            raise ValueError("The selected MuMu instance moved or was removed. Refresh MuMu.")
+        return rows[0]
+
     deadline = time.monotonic() + 90
     last_error = "Android is still starting."
     while time.monotonic() < deadline:
+        if bundle:
+            index, _, _, serial = selected_instance()
+            if not serial and start_stopped:
+                serial = open_instance(app, index, bundle)
+                start_stopped = False
         try:
-            device = LocalDevice(adb, serial)
-            if device.call("shell", "getprop", "sys.boot_completed").strip() == b"1":
-                return device
+            if serial:
+                device = LocalDevice(adb, serial)
+                booted = device.call("shell", "getprop", "sys.boot_completed").strip() == b"1"
+                if booted and (not bundle or selected_instance()[3] == serial):
+                    return device
         except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
             last_error = str(error)
         time.sleep(1)
@@ -291,7 +304,7 @@ class MacSession(Session):
             return {"active": True}
         return super().bridge_record()
 
-    def restore_device(self, adb, serial):
+    def restore_device(self, device):
         with StateLock(self.bridge):
-            restore_mac_session(self.bridge, LocalDevice(adb, serial), self.cert, 18081)
+            restore_mac_session(self.bridge, device, self.cert, 18081)
         return "The selected instance’s local connection has been restored."
