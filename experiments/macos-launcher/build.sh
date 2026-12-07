@@ -22,6 +22,8 @@ ditto experiments/macos-launcher/preview.py "$res/preview.py"
 ditto experiments/macos-launcher/session.py "$res/session.py"
 cp LICENSE NOTICE "$res/"
 cp experiments/macos-launcher/Info.plist "$app/Contents/"
+"$python" -c 'from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2], "ICNS")' \
+    guardian_tales/launcher/launcher.ico "$res/Launcher.icns"
 # Homebrew bottles target the build host's macOS. Match the launcher's minimum instead.
 min_macos=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist")
 brew fetch --build-from-source openssl@3

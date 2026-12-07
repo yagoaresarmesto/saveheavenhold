@@ -6,6 +6,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+import time
 import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
@@ -81,6 +82,47 @@ def check_apks_install(folder):
         run.assert_not_called()
 
 
+def check_play_button(preview):
+    from session import PACKAGE
+
+    def wait_for(condition):
+        deadline = time.monotonic() + 8
+        while not condition():
+            assert time.monotonic() < deadline, preview.play_status.label.cget("text")
+            preview.root.update()
+            time.sleep(0.02)
+
+    with (
+        patch("preview.mumu_adb", return_value="adb"),
+        patch("preview.messagebox.askokcancel", return_value=True),
+        patch.object(preview.session, "start_mumu") as start,
+        patch("session.LocalDevice") as device_type,
+        patch.object(preview.session, "handshake_count", return_value=6) as count,
+    ):
+        device = device_type.return_value
+        device.serial = "127.0.0.1:16448"
+        component = f"{PACKAGE}/.Game"
+        device.call.side_effect = [(component + "\n").encode(), b"Status: ok\n"]
+
+        def ready(adb, serial, report):
+            assert adb == "adb" and serial == device.serial
+            preview.session.initial_handshakes = 6
+            preview.session.game_device = device
+            preview.session.panel_port = 17658
+
+        start.side_effect = ready
+        preview.start_button.invoke()
+        wait_for(lambda: not preview.busy and device.call.call_count == 2)
+        assert device.call.call_args.args[-2:] == ("-n", component)
+        assert "opened" in preview.play_status.label.cget("text")
+        wait_for(lambda: "Waiting" in preview.connection_label.cget("text"))
+        count.return_value = 7
+        wait_for(lambda: preview.connection_label.cget("text") == "Local game handshake received.")
+        preview.session.stop()
+        preview.render()
+        assert not preview.connection_label.winfo_manager()
+
+
 def main():
     app = Path(sys.argv[1]).resolve()
     resources = app / "Contents/Resources"
@@ -140,12 +182,26 @@ def main():
         root = tk.Tk()
         try:
             root.withdraw()
-            preview = Preview(root, folder)
+            with patch.object(Preview, "detect"):
+                preview = Preview(root, folder)
             root.update()
-            assert not preview.ready()
+            assert not preview.profile_ready and preview.tabs.select() == str(preview.setup_page)
+            preview.show_targets(["127.0.0.1:16448"], "127.0.0.1:16448")
+            preview.select_target()
+            assert preview.platform.cget("text") == "MuMuPlayer Pro · 127.0.0.1:16448"
+            assert preview.start_button.cget("text") == "Play"
             # Exercise each worker via the packaged interpreter and a private empty account.
             for path in (preview.session.state, preview.session.content / "reference"):
                 path.mkdir(parents=True)
+            for name in ("manifest.json", "content-manifest.json", "reference/static_data_get.bin"):
+                (preview.session.content / name).touch()
+            (preview.session.content / "import-report.json").write_text(
+                json.dumps({"result": "PASS", "content_id": "test"})
+            )
+            (preview.session.state / "server.sqlite3").touch()
+            preview.render()
+            assert preview.tabs.select() == str(preview.play_page)
+            check_play_button(preview)
             preview.session.spawn(
                 "game",
                 [
@@ -167,7 +223,6 @@ def main():
                 ],
             )
             try:
-                import time
                 from urllib.request import urlopen
 
                 def healthy():

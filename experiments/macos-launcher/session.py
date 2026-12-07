@@ -2,12 +2,19 @@
 """Apple Silicon preview. Use MuMu's local ADB and the existing Mac bridge."""
 
 import argparse
+import json
 import os
 import subprocess
 import time
+from http.client import HTTPConnection
 from pathlib import Path
 
-from guardian_tales.launcher.session import Session, apk_files, require_free_ports
+from guardian_tales.launcher.session import (
+    Session,
+    apk_files,
+    open_game_activity,
+    require_free_ports,
+)
 from guardian_tales.launcher.setup import content_status
 from guardian_tales.runtime.android_bridge import PACKAGE
 from guardian_tales.runtime.mac_bridge import LocalDevice, local_serial
@@ -167,9 +174,34 @@ class MacSession(Session):
                 deadline,
             )
             self.panel_port = 17658
+            self.initial_handshakes = self.handshake_count()
+            self.game_device = device
         except BaseException:
             self.stop()
             raise
+
+    def handshake_count(self):
+        connection = HTTPConnection("127.0.0.1", 17657, timeout=2)
+        try:
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            if response.status != 200:
+                raise ValueError(f"Local game status returned HTTP {response.status}.")
+            health = json.load(response)
+            if health.get("service") != "Guardian Tales 3.57.0 local":
+                raise ValueError("The local status port belongs to another service.")
+            return int(health["counters"].get("handshakes", 0))
+        finally:
+            connection.close()
+
+    def open_game(self):
+        if not self.game_device or not self.panel_port:
+            raise ValueError("Start a local MuMu session first.")
+        self.ensure_alive()
+        open_game_activity(self.game_device.serial, self.game_device.call)
+
+    def bridge_record(self):
+        return {"active": self.recovery.is_file()}
 
     @property
     def recovery(self):

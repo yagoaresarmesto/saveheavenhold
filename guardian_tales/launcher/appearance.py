@@ -2,6 +2,7 @@
 """Dark launcher surfaces and controls, drawn by Tk at the current display scale."""
 
 import math
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
@@ -9,7 +10,7 @@ from tkinter import ttk
 BG, HEADER, CARD, FEATURE = "#10121b", "#161824", "#1c2030", "#24243b"
 EDGE, FG, MUTED = "#35394d", "#f6f4ff", "#b4b6cd"
 MINT, LILAC, GOLD = "#a3f2d1", "#c5b7ff", "#ffcb91"
-FONT = "Segoe UI"
+FONT = "Helvetica Neue" if sys.platform == "darwin" else "Segoe UI"
 
 
 class Appearance:

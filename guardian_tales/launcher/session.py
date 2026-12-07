@@ -167,6 +167,32 @@ def install_apks(cli, target, files):
     return "Game installed and verified."
 
 
+def open_game_activity(name, adb):
+    with startup_step(
+        f"The session is ready, but Android could not open Guardian Tales on {name}.",
+        "Retry opening game",
+    ):
+        intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+        output = adb(
+            "shell", "cmd", "package", "resolve-activity", "--brief", *intent, "-p", PACKAGE
+        )
+        component = next(
+            (
+                line
+                for line in output.decode().splitlines()
+                if re.fullmatch(re.escape(PACKAGE) + r"/[\w.$]+", line)
+            ),
+            None,
+        )
+        if not component:
+            raise ValueError("Android could not find the game's launcher activity.")
+        response = adb("shell", "am", "start", "-W", *intent, "-n", component).decode(
+            errors="replace"
+        )
+        if "Status: ok" not in response.splitlines():
+            raise ValueError(response.strip() or "Android did not confirm the launch.")
+
+
 def require_free_ports(ports):
     for port in ports:
         with socket.socket() as test:
@@ -376,29 +402,7 @@ class Session:
         if not device or not self.panel_port:
             raise RuntimeError("Start a local MuMu session first.")
         self.ensure_alive()
-        with startup_step(
-            f"The session is ready, but Android could not open Guardian Tales on {device.name}.",
-            "Retry opening game",
-        ):
-            intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
-            output = device.adb(
-                "shell", "cmd", "package", "resolve-activity", "--brief", *intent, "-p", PACKAGE
-            )
-            component = next(
-                (
-                    line
-                    for line in output.decode().splitlines()
-                    if re.fullmatch(re.escape(PACKAGE) + r"/[\w.$]+", line)
-                ),
-                None,
-            )
-            if not component:
-                raise ValueError("Android could not find the game's launcher activity.")
-            response = device.adb("shell", "am", "start", "-W", *intent, "-n", component).decode(
-                errors="replace"
-            )
-            if "Status: ok" not in response.splitlines():
-                raise ValueError(response.strip() or "Android did not confirm the launch.")
+        open_game_activity(device.name, device.adb)
 
     def wait_for(self, condition, deadline):
         while time.monotonic() < deadline:

@@ -113,14 +113,31 @@ class InlineStatus(tk.Frame):
 
 
 class Launcher:
+    session_class = Session
+    settings_name = "launcher.json"
+    window_title = "Guardian Tales · Local launcher"
+    version_label = "Development build"
+
+    def initial_cli(self):
+        return find_mumu_cli(self.settings.get("cli"))
+
+    def open_folder(self):
+        os.startfile(self.session.profile)
+
+    def open_log(self, path):
+        subprocess.Popen(["notepad.exe", str(path)])
+
+    def platform_description(self, target):
+        return f"MuMu Player 12 · Instance {target[0]}"
+
     def __init__(self, root, profile):
         self.root = root
-        self.session = Session(profile)
-        self.settings_path = profile / "launcher.json"
+        self.session = self.session_class(profile)
+        self.settings_path = profile / self.settings_name
         self.settings = (
             json.loads(self.settings_path.read_text()) if self.settings_path.exists() else {}
         )
-        self.cli = find_mumu_cli(self.settings.get("cli"))
+        self.cli = self.initial_cli()
         self.choices = {HOST: None}
         self.events = queue.Queue()
         self.busy = False
@@ -132,7 +149,7 @@ class Launcher:
         self.pack_state = tk.StringVar()
         self.save_state = tk.StringVar()
         self.offline = set()
-        root.title("Guardian Tales · Local launcher")
+        root.title(self.window_title)
         if sys.platform == "win32":
             root.iconbitmap(default=str(Path(__file__).with_name("launcher.ico")))
         root.configure(bg=BG)
@@ -158,7 +175,7 @@ class Launcher:
         footer = tk.Frame(root, bg=HEADER, padx=24, pady=7)
         footer.pack(side="bottom", fill="x")
         tk.Frame(root, height=1, bg=EDGE).pack(side="bottom", fill="x")
-        version = "Development build"
+        version = self.version_label
         if packaged:
             try:
                 version = updates.installed_label(self.package)
@@ -166,7 +183,7 @@ class Launcher:
                 version = "Windows launcher"
         self.text(footer, version, 10, MUTED).pack(side="left")
         folder = self.button(
-            footer, "Open data folder", lambda: os.startfile(profile), style="Link", icon="open"
+            footer, "Open data folder", self.open_folder, style="Link", icon="open"
         )
         folder.pack(side="right", padx=(12, 0))
         if packaged:
@@ -441,7 +458,7 @@ class Launcher:
             image=self.appearance.icons["device" if target else "server", "light"]
         )
         if target:
-            platform = f"MuMu Player 12 · Instance {target[0]}"
+            platform = self.platform_description(target)
             if self.target.get() in self.offline and not running:
                 platform += "  ·  Offline — start this instance in MuMu, then refresh"
         else:
@@ -616,8 +633,8 @@ class Launcher:
             "Install APK files": self.apks,
             "Restore MuMu": self.restore,
             "Open Setup": lambda: self.tabs.select(self.setup_page),
-            "Open data folder": lambda: os.startfile(self.session.profile),
-            "Open log": lambda: subprocess.Popen(["notepad.exe", str(issue.log)]),
+            "Open data folder": self.open_folder,
+            "Open log": lambda: self.open_log(issue.log),
             "Retry": self.start,
             "Retry opening game": self.retry_open_game,
         }
