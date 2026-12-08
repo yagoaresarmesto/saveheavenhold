@@ -9,12 +9,20 @@ import stat
 import zipfile
 from pathlib import Path
 
+from guardian_tales.client_versions import (
+    DEFAULT_VERSION,
+    VERSION_CODES,
+    initial_zip,
+    manifest_version,
+)
+
 from .assets import ResourceLibrary
 
 FORMAT = "guardian-tales-content-v1"
 MAX_PART_BYTES = 1_900_000_000
 MAX_EXPANDED_BYTES = 64 * 1024**3
-INITIAL_ZIP = "master-global-v3.57.0.Android.zip"
+INITIAL_ZIP = initial_zip(DEFAULT_VERSION)
+INITIAL_ARCHIVES = {initial_zip(version): version for version in VERSION_CODES}
 REFERENCES = (
     "resource_urls.bin",
     "product_ids.bin",
@@ -95,25 +103,34 @@ def safe_name(name):
     return name
 
 
-def resource_name(name):
+def bundle_version(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[-1] not in VERSION_CODES:
+        raise ValueError("Unsupported game version in assetbundle-version")
+    return lines[-1]
+
+
+def resource_name(name, version=None):
     safe_name(name)
     base = name.removesuffix(".etag")
-    if not name.startswith(RESOURCE_PREFIXES) and base not in (
+    if base in INITIAL_ARCHIVES:
+        if version is not None and INITIAL_ARCHIVES[base] != version:
+            raise ValueError("The initial Android ZIP differs from the content manifest version")
+    elif not name.startswith(RESOURCE_PREFIXES) and base not in (
         "Android.index",
         "assetbundle-version",
         "patch-index",
-        INITIAL_ZIP,
     ):
         raise ValueError("File is outside the distributable resource paths")
     return name
 
 
-def payload_name(name):
+def payload_name(name, version=None):
     safe_name(name)
     if name.startswith("reference/") and name[10:] in REFERENCES:
         return name
     if name.startswith("resources/files/"):
-        resource_name(name[16:])
+        resource_name(name[16:], version)
         return name
     raise ValueError("Content payload must contain whitelisted reference/resource files only")
 
@@ -189,13 +206,22 @@ def build(reference_dir, resource_roots, output, content_id):
         validate_metadata(record)
         resources[name] = record
         resource_sources[name] = source
-    if INITIAL_ZIP not in resources:
-        raise ValueError("The initial Android ZIP must be available in a resource root")
+    archives = INITIAL_ARCHIVES.keys() & resources.keys()
+    if len(archives) != 1:
+        raise ValueError(
+            "Resource roots must contain the initial Android ZIP for exactly one version"
+        )
+    archive_name = archives.pop()
+    version = INITIAL_ARCHIVES[archive_name]
+    if "assetbundle-version" in resources and (
+        bundle_version(resource_sources["assetbundle-version"]) != version
+    ):
+        raise ValueError("The initial Android ZIP and assetbundle-version must match")
     expansions = []
     covered = set()
     for name, source in sorted(resource_sources.items()):
         prefix = None
-        if name == INITIAL_ZIP:
+        if name == archive_name:
             prefix = ""
         elif name.startswith("AssetBundles/Android/ondemand/") and name.endswith(".zip"):
             prefix = "AssetBundles/Android/ondemand/"
@@ -246,7 +272,7 @@ def build(reference_dir, resource_roots, output, content_id):
     manifest = {
         "format": FORMAT,
         "content_id": content_id,
-        "client": {"version": "3.57.0", "market": "googleplay", "region": "Europe"},
+        "client": {"version": version, "market": "googleplay", "region": "Europe"},
         "parts": parts,
         "payload": payload,
         "resources": resources,
@@ -261,21 +287,24 @@ def build(reference_dir, resource_roots, output, content_id):
 
 def load_manifest(path):
     manifest = json.loads(Path(path).read_text(encoding="utf-8"))
-    if manifest.get("format") != FORMAT or manifest.get("client", {}).get("version") != "3.57.0":
+    version = manifest_version(manifest)
+    if manifest.get("format") != FORMAT:
         raise ValueError("Unsupported content manifest or client version")
     for section in ("payload", "resources", "references"):
         if not isinstance(manifest.get(section), dict) or not manifest[section]:
             raise ValueError("Missing content manifest section")
         for name, record in manifest[section].items():
             if section == "payload":
-                payload_name(name)
+                payload_name(name, version)
             elif section == "resources":
-                resource_name(name)
+                resource_name(name, version)
             elif name not in REFERENCES:
                 raise ValueError("Unexpected reference file")
             validate_metadata(record)
     if not CORE_REFERENCES.issubset(manifest["references"]):
         raise ValueError("Core bootstrap references are missing")
+    if initial_zip(version) not in manifest["resources"]:
+        raise ValueError("The initial Android ZIP for this client version is missing")
     if (
         sum(r["bytes"] for section in ("payload", "resources") for r in manifest[section].values())
         > MAX_EXPANDED_BYTES
@@ -409,6 +438,11 @@ def check(output, manifest=None, *, progress=None):
                     "Imported content is missing or differs from its manifest: " + prefix + name
                 )
             verified()
+    if "assetbundle-version" in manifest["resources"] and (
+        bundle_version(output / "resources/files/assetbundle-version")
+        != manifest["client"]["version"]
+    ):
+        raise ValueError("The installed assetbundle-version differs from the content manifest")
     for name, expected in manifest.get("installers", {}).items():
         path = output / "installers" / name
         if (

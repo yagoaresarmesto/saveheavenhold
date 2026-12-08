@@ -19,6 +19,8 @@ The original 1.0 (build 3) needs one manual update. Quit the old app and replace
 
 ## Android game compatibility
 
+The source launcher on this branch also accepts Global 3.58.0 (433) with its matching raw dump and APKs. To try it from the repository root with a separate profile, run `python experiments/macos-launcher/preview.py --profile "$HOME/Library/Application Support/SaveHeavenhold-3.58.0"`. The packaged releases and Android observations below target 3.57.0. [3.58.0 setup and verification](../../docs/global-3.58.md)
+
 Play requires the Google Play EU 3.57.0/431 base APK and ARM64 split. The server-only mode runs without MuMu.
 
 On Apple Silicon, **Play** in the relocated app generated certificates, verified Android trust, and opened the stock client on an existing MuMuPlayer Pro Android 12 instance. With a separate copy of an imported save, the backend recorded a fresh game sign-in, account fetch, and local village entry. **Stop session** restored the original Android hosts and ADB mappings and stopped the workers.

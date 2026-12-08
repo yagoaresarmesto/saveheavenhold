@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Portable Windows setup and session control."""
 
+import argparse
 import json
 import os
 import queue
@@ -13,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from guardian_tales.client_versions import installed_version
 from guardian_tales.content.content_pack import check
 from guardian_tales.launcher import updates
 from guardian_tales.launcher.appearance import (
@@ -689,9 +691,14 @@ class Launcher:
         folder = filedialog.askdirectory(title="Select the dumped game folder")
         if not folder:
             return
+        apk_folder = Path(folder)
+        for name in ("APKs", "apk"):
+            if (apk_folder / name).is_dir():
+                apk_folder /= name
+                break
         paths = filedialog.askopenfilenames(
             title="Select base.apk AND its splits, or one complete APKS archive",
-            initialdir=str(Path(folder) / "apk") if (Path(folder) / "apk").is_dir() else folder,
+            initialdir=str(apk_folder),
             filetypes=[("Android game packages", ("*.apk", "*.apks"))],
         )
         if not paths:
@@ -892,7 +899,12 @@ class Launcher:
         if paths and messagebox.askyesno(
             "Install game", f"Install the selected game package in {target[1]}?"
         ):
-            self.task("Installing game files…", lambda: install_apks(self.cli, target, paths))
+            self.task(
+                "Installing game files…",
+                lambda: install_apks(
+                    self.cli, target, paths, installed_version(self.session.content)
+                ),
+            )
 
     def restore(self):
         target = self.selection()
@@ -997,12 +1009,19 @@ class Launcher:
             self.root.destroy()
 
 
-def main():
+def profile_path(default, argv=None):
+    parser = argparse.ArgumentParser(description="Start the Guardian Tales offline launcher.")
+    parser.add_argument("--profile", type=Path, default=default, help="Local player data directory")
+    return parser.parse_args(argv).profile.expanduser().resolve()
+
+
+def main(argv=None):
     portable = Path(sys.executable).resolve().parent
     if (portable.parent / "Launcher.exe").is_file():
         home = updates.installation_root(portable.parent) / "Player data"
     else:
         home = Path(os.environ["LOCALAPPDATA"]) / "Guardian Tales Launcher Preview"
+    home = profile_path(home, argv)
     root = tk.Tk()
     try:
         home.mkdir(parents=True, exist_ok=True)

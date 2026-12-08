@@ -27,9 +27,10 @@ from session import (
     ready_device,
 )
 
+from guardian_tales.client_versions import VERSION_CODES, installed_version
 from guardian_tales.launcher.appearance import MUTED
 from guardian_tales.launcher.session import SessionIssue, imported_apks
-from guardian_tales.launcher.ui import HOST, Launcher
+from guardian_tales.launcher.ui import HOST, Launcher, profile_path
 from guardian_tales.runtime.mac_play_bridge import MacMuMuDevice
 from guardian_tales.runtime.state_lock import StateLock
 
@@ -309,14 +310,15 @@ class Preview(Launcher):
 
         def verify():
             device = ready_device(mumu_adb(self.app), serial, app=self.app, bundle=bundle)
-            MacMuMuDevice(device).check_prerequisites()
-            return device, self.verified_rows(bundle, device)
+            version = installed_version(self.session.content)
+            MacMuMuDevice(device).check_prerequisites(version)
+            return device, self.verified_rows(bundle, device), version
 
         def checked(result):
-            device, rows = result
+            device, rows, version = result
             self.update_endpoint(bundle, device, rows)
             self.play_status.set(
-                f"{device.serial} · Android 12 · ARM64 · Guardian Tales 3.57.0 (431)"
+                f"{device.serial} · Android 12 · ARM64 · Guardian Tales {version} ({VERSION_CODES[version]})"
             )
 
         self.task("Checking the selected instance…", verify, checked)
@@ -347,16 +349,17 @@ class Preview(Launcher):
             device = ready_device(adb, serial, app=self.app, bundle=bundle, start_stopped=True)
             rows = self.verified_rows(bundle, device)
             identity = device.identity()
+            version = installed_version(self.session.content)
             installed = game_installed(device)
             if installed:
-                device.inspect()
+                device.inspect(version)
             paths = ()
             if not installed and (self.session.content / "installers").is_dir():
                 paths = imported_apks(self.session.content)
-            return adb, device, identity, installed, rows, paths
+            return adb, device, identity, installed, rows, paths, version
 
         def inspected(result):
-            adb, device, identity, installed, rows, paths = result
+            adb, device, identity, installed, rows, paths, version = result
             serial = device.serial
             self.update_endpoint(bundle, device, rows)
             if not installed and not paths:
@@ -379,7 +382,7 @@ class Preview(Launcher):
                     raise ValueError("The Android instance changed. Refresh MuMu and try again.")
                 if paths:
                     self.report("Installing and verifying Guardian Tales…")
-                    install_game(adb, serial, paths, device=device)
+                    install_game(adb, serial, paths, device=device, version=version)
                 if launch:
                     self.session.start_mumu(adb, serial, self.report, device=device)
                     self.report("Opening Guardian Tales…")
@@ -389,7 +392,7 @@ class Preview(Launcher):
                         self.session.stop()
                         raise SessionIssue(str(error), "Retry", log=error.log) from error
                     return f"Guardian Tales opened on {serial}."
-                return f"Guardian Tales 3.57.0 (431) verified on {name} ({serial})."
+                return f"Guardian Tales {version} ({VERSION_CODES[version]}) verified on {name} ({serial})."
 
             self.task("Preparing the selected Android instance…", finish)
 
@@ -472,8 +475,10 @@ class Preview(Launcher):
         super().poll()
 
 
-def main():
-    profile = Path.home() / "Library/Application Support/SaveHeavenhold Mac Preview"
+def main(argv=None):
+    profile = profile_path(
+        Path.home() / "Library/Application Support/SaveHeavenhold Mac Preview", argv
+    )
     root = tk.Tk()
     root.withdraw()
     try:

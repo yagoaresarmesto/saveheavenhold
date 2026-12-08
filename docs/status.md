@@ -1,5 +1,7 @@
 # Verification and remaining work
 
+The Global 3.58.0 branch has a separate record of dump-import, backend and launcher checks. The Android observations in this file refer to the 3.57.0 baseline. [3.58.0 compatibility results](global-3.58.md#verification)
+
 Status recorded on **2026-11-23**. The public source tree reorganizes the working
 prototype; preserved game data is distributed separately as versioned Release
 attachments. Test results and original-client observations have different scopes.

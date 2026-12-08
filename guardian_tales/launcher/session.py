@@ -15,8 +15,14 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
+from guardian_tales.client_versions import (
+    DEFAULT_VERSION,
+    VERSION_CODES,
+    installed_version,
+    manifest_version,
+)
 from guardian_tales.launcher.setup import content_status
-from guardian_tales.runtime.android_bridge import PACKAGE, Device, preflight, serial
+from guardian_tales.runtime.android_bridge import PACKAGE, Device, matches_build, preflight, serial
 from guardian_tales.runtime.client_cert import generate
 from guardian_tales.runtime.service_control import active_services
 
@@ -91,17 +97,16 @@ def connect_device(cli, target):
     return device
 
 
-def check_build(device):
+def check_build(device, version=DEFAULT_VERSION):
     package = device.adb("shell", "dumpsys", "package", PACKAGE).decode(errors="replace")
     if "versionCode=" not in package:
         raise SessionIssue(
             "Guardian Tales is missing. Install the game in this instance.", "Install APK files"
         )
-    if not re.search(r"\bversionName=3\.57\.0(?=\s|$)", package) or not re.search(
-        r"\bversionCode=431(?=\s|$)", package
-    ):
+    if not matches_build(package, version):
         raise SessionIssue(
-            "The installed game is incompatible. Select a dedicated instance with the European Google Play build 3.57.0 (431).",
+            "The installed game does not match the selected content. Select a dedicated "
+            f"instance with the European Google Play build {version} ({VERSION_CODES[version]}).",
             "Refresh MuMu",
         )
 
@@ -154,17 +159,20 @@ def apk_files(selection):
         yield paths
 
 
-def install_apks(cli, target, files):
+def install_apks(cli, target, files, version=DEFAULT_VERSION):
+    from guardian_tales.content.dump_import import inspect_apks
+
     device = connect_device(cli, target)
     if device.adb("shell", "pm", "path", PACKAGE, check=False).startswith(b"package:"):
-        check_build(device)
+        check_build(device, version)
         return "The supported game is already installed."
     with apk_files(files) as packages:
+        inspect_apks(packages, expected_version=version)
         action = "install-multiple" if len(packages) > 1 else "install"
         output = device.adb(action, "--pkg", PACKAGE, *packages).decode(errors="replace")
     if "Success" not in output:
         raise ValueError("MuMu could not install this APK set: " + output[-200:])
-    check_build(device)
+    check_build(device, version)
     return "Game installed and verified."
 
 
@@ -189,7 +197,7 @@ def imported_apks(content):
             raise ValueError("An imported APK is missing or changed. Verify content in Setup.")
         paths.append(str(path))
     if paths:
-        inspect_apks(paths)
+        inspect_apks(paths, expected_version=manifest_version(manifest))
     return paths
 
 
@@ -316,6 +324,7 @@ class Session:
         with startup_step("Check the content pack and local account in Setup.", "Open Setup"):
             if not content_status(self.content) or not (self.state / "server.sqlite3").is_file():
                 raise ValueError("Import the content pack and account before starting.")
+            version = installed_version(self.content)
         if target:
             if not Path(cli).is_file():
                 raise SessionIssue("The configured MuMu tool could not be found.", "Locate MuMu")
@@ -325,7 +334,7 @@ class Session:
                 f"Could not check the installed game on {target[1]}.", "Refresh MuMu"
             ):
                 try:
-                    check_build(device)
+                    check_build(device, version)
                 except SessionIssue as error:
                     if (
                         error.action != "Install APK files"
@@ -336,8 +345,8 @@ class Session:
                     if not packages:
                         raise
                     status("Installing your imported APKs in MuMu…")
-                    install_apks(cli, target, packages)
-                    check_build(device)
+                    install_apks(cli, target, packages, version)
+                    check_build(device, version)
             if self.bridge_record().get("active"):
                 raise SessionIssue(
                     "The previous MuMu session still needs restoration.", "Restore MuMu"
@@ -413,7 +422,7 @@ class Session:
                     pass
             if target:
                 with startup_step("The local connection check failed before connecting MuMu."):
-                    preflight(self.cert, cdn)
+                    preflight(self.cert, cdn, version)
                 status("Connecting the selected MuMu instance…")
                 with startup_step(
                     f"The connection to {target[1]} did not become ready.",
@@ -424,6 +433,8 @@ class Session:
                         [
                             "android-bridge",
                             "run",
+                            "--client-version",
+                            version,
                             "--mumu-cli",
                             cli,
                             "--index",

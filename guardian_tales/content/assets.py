@@ -12,19 +12,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from guardian_tales.client_versions import DEFAULT_VERSION, installed_version
 from guardian_tales.lobby_ui import clash_fonts, lobby_notice, missing_media
 from guardian_tales.lobby_ui.recommended_art import missing_recommended
 from guardian_tales.modes.tetis.tetis_art import missing_tetis_media
 from guardian_tales.runtime.service_control import register, restart_worker
 
 
-def resource_path(url):
+def resource_path(url, version=DEFAULT_VERSION):
     path = unquote(urlsplit(url).path).lstrip("/")
     if "\\" in path or any(p in (".", "..") for p in path.split("/")):
         return None
-    for prefix in ("live/global/0491/", "master-global-v3.57.0/", "v3.57.0/", "3.57.0/"):
-        if path.startswith(prefix):
-            path = path[len(prefix) :]
+    path = path.removeprefix("live/global/0491/")
+    for prefix in (f"master-global-v{version}/", f"v{version}/", f"{version}/"):
+        path = path.removeprefix(prefix)
     if path.startswith("media/staticdata/"):
         path = "static_data/" + path[len("media/staticdata/") :]
     return path
@@ -34,6 +35,14 @@ class ResourceLibrary:
     def __init__(self, roots):
         self.files = {}
         roots = [Path(root).resolve() for root in roots]
+        versions = {
+            installed_version(root.parent.parent)
+            for root in roots
+            if (root.parent.parent / "content-manifest.json").is_file()
+        }
+        if len(versions) > 1:
+            raise ValueError("Resource roots must belong to the same client version")
+        self.version = next(iter(versions), DEFAULT_VERSION)
         self.kamazone_reference = (
             roots[0].parents[1] / "reference"
             if len(roots) == 1 and roots[0].parts[-2:] == ("resources", "files")
@@ -59,7 +68,7 @@ class ResourceLibrary:
                 pass
 
     def lookup(self, url):
-        return self.files.get(resource_path(url))
+        return self.files.get(resource_path(url, self.version))
 
 
 def handler_for(library, journal=None, reference_dir=None):
@@ -104,7 +113,7 @@ def handler_for(library, journal=None, reference_dir=None):
             self.serve(True)
 
         def serve(self, body):
-            relative = resource_path(self.path)
+            relative = resource_path(self.path, library.version)
             entry = library.lookup(self.path)
             override = None
             if entry is None:
@@ -144,7 +153,7 @@ def handler_for(library, journal=None, reference_dir=None):
                 return
             # A generated preview uses this path only for its MIME suffix.
             # All file reads remain in the original manifest-backed branch.
-            path, sha = entry if entry is not None else (Path(resource_path(self.path)), None)
+            path, sha = entry if entry is not None else (Path(relative), None)
             # The native name filter splits nonempty lines from these downloaded
             # lists. Serve an empty list with a new ETag, retaining preserved files
             # and all chat word lists. This shared client list also covers guild names.

@@ -7,7 +7,6 @@ import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.runtime.state_lock import StateLock
 
@@ -64,7 +63,7 @@ def load_catalog(references):
             "max_retry",
             "play_time_ms",
         }
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["fresh_local"] is not True
         or not integer(value["default_season_id"])
         or not integer(value["daily_entries"])
@@ -144,7 +143,7 @@ def load_selection(references):
             not isinstance(selection, dict)
             or set(selection) - {"rotation_tables", "custom_season"}
             not in ({"client", "season_id"}, {"client", "season_id"} | MANIFEST_KEYS)
-            or selection["client"] != CLIENT
+            or selection["client"] != references.client
             or not integer(selection["season_id"])
         ):
             raise ValueError("Invalid local raid selection")
@@ -220,7 +219,9 @@ def publish_selection(references, season, lineup, hp_per_bar, previous):
             mode="w", encoding="utf-8", dir=references.directory, prefix=".raid-", delete=False
         ) as stream:
             temporary = stream.name
-            json.dump({"client": CLIENT, "season_id": season["season_id"], **manifest}, stream)
+            json.dump(
+                {"client": references.client, "season_id": season["season_id"], **manifest}, stream
+            )
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())

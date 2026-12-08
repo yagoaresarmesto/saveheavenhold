@@ -6,7 +6,6 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import integer
 
 from .guild_menu import own_guild
@@ -33,7 +32,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "fresh_local", "seasons"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["fresh_local"] is not True
         or not isinstance(value["seasons"], list)
         or not 1 <= len(value["seasons"]) <= 1000

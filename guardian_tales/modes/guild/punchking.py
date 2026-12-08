@@ -5,7 +5,6 @@ import argparse
 import json
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.modes import solo_dungeons as dungeons
 from guardian_tales.teams.presets import DKA_PRESET_COUNT, owned_party_preset
@@ -52,7 +51,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "practice_only", "variants"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["practice_only"] is not True
     ):
         raise ValueError("Invalid Dungeon Kingdom Arena practice policy")

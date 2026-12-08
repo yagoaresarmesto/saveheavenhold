@@ -917,6 +917,19 @@ class InventoryPanelTests(unittest.TestCase):
                 with editor.reader() as db:
                     self.assertEqual(editor.profile(db), profile)
 
+    def test_recruitment_uses_the_installed_content_version(self):
+        editor, profile = self.seed_recruitment_roster()
+        editor.specs[19]["VersionFrom"]["KakaoGlobal"] = "v3.58"
+        grants = self.server.inventory.hero_grants
+        self.assertNotIn(19, grants.missing_origins(profile["User"]))
+        content = self.root / "updated-content"
+        content.mkdir()
+        (content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433, "region": "eu"}})
+        )
+        editor.catalog.refs = ReferenceData(content / "reference")
+        self.assertIn(19, grants.missing_origins(profile["User"]))
+
     def test_recruitment_respects_both_story_choices_in_evolved_forms(self):
         editor, profile = self.seed_recruitment_roster()
         api = "/api/game/heroes"
@@ -2460,11 +2473,13 @@ class EquipmentRibbonTests(unittest.TestCase):
             ],
         }
         saved = {"ItemCollections": {"12": 0, "14": 2}, "CustomCollections": [11]}
-        self.assertEqual(completed_weapon_books(specs, definitions, saved), set())
+        self.assertEqual(completed_weapon_books(specs, definitions, saved, (3, 57, 0)), set())
         saved["CustomCollections"].append(12)
-        self.assertEqual(completed_weapon_books(specs, definitions, saved), {12, 13, 14})
+        self.assertEqual(
+            completed_weapon_books(specs, definitions, saved, (3, 57, 0)), {12, 13, 14}
+        )
         saved["ItemCollections"]["14"] = -1
-        self.assertEqual(completed_weapon_books(specs, definitions, saved), set())
+        self.assertEqual(completed_weapon_books(specs, definitions, saved, (3, 57, 0)), set())
 
     def test_exclusive_marks_reflect_engraving_option_and_collaboration(self):
         spec = dict(

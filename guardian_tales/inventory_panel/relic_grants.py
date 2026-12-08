@@ -4,7 +4,6 @@
 import json
 from datetime import datetime, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.inventory.relic_options import roll_slot, valid_pools
 from guardian_tales.settlement.village import integer
 
@@ -23,7 +22,7 @@ class RelicGrants(CatalogGrants):
         self.specs = specs
         self.items = {}
         self.pools = {}
-        version = tuple(map(int, CLIENT["version"].split(".")))
+        version = catalog.refs.release_version
         now = datetime.now(timezone.utc)
         for ident, info in specs.items():
             definition = catalog.specs[ident]

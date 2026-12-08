@@ -6,7 +6,7 @@ import math
 import struct
 import time
 
-from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.accounts.snapshots import preserved_read
 
 ROUTE = "/lobby-village/harvest-all"
 SOUL_POINTS = 70012
@@ -62,7 +62,7 @@ def load_catalog(references):
             "buildings",
             "followers",
         }
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or not integer(value["min_seconds"], 86400, 1)
         or not number(value["inn_factor"])
         or not number(value["facility_divisor"])

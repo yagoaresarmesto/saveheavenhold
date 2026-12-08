@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.campaigns.campaign import FIRST_STAGE_ID, STAGE_CLEARED
 
 from .characters import hero_transaction
@@ -28,7 +27,7 @@ def load_catalog(references):
     if not path.is_file() or path.stat().st_size > 1024 * 1024:
         raise ValueError("Free imported training requires a matching external catalog")
     catalog = references.json(path.name)
-    if not isinstance(catalog, dict) or catalog.get("client") != CLIENT:
+    if not isinstance(catalog, dict) or catalog.get("client") != references.client:
         raise ValueError("Invalid imported training catalog client")
     levels, caps = catalog.get("experience_by_level"), catalog.get("caps")
     if (

@@ -6,8 +6,6 @@ import binascii
 import json
 from bisect import bisect_right
 
-from guardian_tales.accounts.snapshots import CLIENT
-
 MAX_INT = 0x7FFFFFFF
 MAX_LONG = 0x7FFFFFFFFFFFFFFF
 TYPES = {"Get", "Evolve", "LevelUp", "LimitBreak", "AwakeningSkill", "Ascend", "Blessing", "Myth"}
@@ -53,7 +51,7 @@ def load_catalog(references):
     if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
         raise ValueError("Imported hero knowledge requires a matching external catalog")
     catalog = references.json(path.name)
-    if not isinstance(catalog, dict) or catalog.get("client") != CLIENT:
+    if not isinstance(catalog, dict) or catalog.get("client") != references.client:
         raise ValueError("Invalid imported hero-knowledge client")
     levels, heroes, origins = (
         catalog.get("experience_by_level"),

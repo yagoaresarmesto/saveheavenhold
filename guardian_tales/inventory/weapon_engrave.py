@@ -4,7 +4,6 @@
 import json
 from secrets import randbelow
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import MAX_REVISION, integer
 
 from .weapon_enhance import decimal_id
@@ -60,7 +59,7 @@ def load_catalog(references):
             "weapons",
             "hammers",
         }
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["free"] is not True
         or not integer(value["min_experience"], minimum=1)
         or not integer(value["required_limit_breaks"], 100, 1)

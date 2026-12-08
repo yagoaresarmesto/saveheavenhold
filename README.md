@@ -1,6 +1,6 @@
 # Guardian Tales Local Server
 
-Run a private Guardian Tales save on your PC, open it in the Android client, and use a browser dashboard to manage your roster or set up a practice battle. The supported build is **Guardian Tales 3.57.0, Google Play, European service (version code 431)**. Each backend serves one local account.
+Run a private Guardian Tales save on your PC, open it in the Android client, and use a browser dashboard to manage your roster or set up a practice battle. The in-game baseline is **Guardian Tales 3.57.0, Google Play, European service (431)**. This branch also accepts **Global 3.58.0 (433)** with its matching dump and APKs. Each backend serves one local account. [3.58.0 setup and verification](docs/global-3.58.md)
 
 - **Playing on Windows?** Start with the [Windows launcher quick start](#windows-launcher-quick-start).
 - **Playing on an Apple Silicon Mac?** Start with the [macOS launcher 1.0 quick start](#macos-launcher-quick-start).
@@ -9,6 +9,8 @@ Run a private Guardian Tales save on your PC, open it in the Android client, and
 - **Checking whether something works in-game?** See [current scope](#current-scope) for the difference between Android observations and host tests.
 
 ## Windows launcher quick start
+
+For **3.58.0**, run the launcher from this branch in a separate profile. The published launcher and prepared pack described below target **3.57.0**. [3.58.0 Windows instructions](docs/global-3.58.md#windows-launcher)
 
 The portable launcher includes Python, the local server and the web dashboard. To play, you also need MuMu Player 12 on Windows x64, matching game files and a local account backup. You can supply your own raw Global 3.57.0 dump and APKs, or use the prepared Drive pack.
 

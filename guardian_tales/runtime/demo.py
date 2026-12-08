@@ -20,7 +20,7 @@ def loopback_guard(event, args):
             raise RuntimeError("The demonstration allows only loopback connections")
 
 
-async def run_demo(cert_dir):
+async def run_demo(cert_dir, reference_dir=None):
     sys.addaudithook(loopback_guard)
     interfaces = [name for _, name in socket.if_nameindex()]
     isolated = os.environ.get("GT_EXPECT_NO_NETWORK") == "1"
@@ -29,17 +29,19 @@ async def run_demo(cert_dir):
     with tempfile.TemporaryDirectory(
         prefix="gt-local-demo-", dir=os.environ.get("GT_TEST_TMP")
     ) as directory:
-        server = LocalServer(directory, 0, 0, 0, cert_dir=cert_dir)
+        server = LocalServer(directory, 0, 0, 0, cert_dir=cert_dir, reference_dir=reference_dir)
         await server.start()
         try:
-            api = await probe(server.ports["api"], 3, cert_dir)
-            guest = await probe_bootstrap(server.ports["api"], cert_dir)
-            platform = await probe_platform(server.ports["auth"], cert_dir)
+            version = server.client_version
+            api = await probe(server.ports["api"], 3, cert_dir, version)
+            guest = await probe_bootstrap(server.ports["api"], cert_dir, version)
+            platform = await probe_platform(server.ports["auth"], cert_dir, version)
             assert server.status()["counters"]["pongs_sent"] == 3
             print(
                 json.dumps(
                     dict(
                         result="PASS",
+                        client_version=version,
                         external_network_disabled=isolated,
                         network_interfaces=interfaces,
                         api_pongs=len(api["pongs"]),
@@ -62,8 +64,11 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cert-dir", type=Path, default=default_cert_dir())
+    parser.add_argument(
+        "--reference-dir", type=Path, help="Reference directory of the installed content"
+    )
     args = parser.parse_args(argv)
-    asyncio.run(run_demo(args.cert_dir))
+    asyncio.run(run_demo(args.cert_dir, args.reference_dir))
 
 
 if __name__ == "__main__":

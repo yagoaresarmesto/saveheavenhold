@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Experimental local server for the Guardian Tales 3.57.0 Android client."""
+"""Experimental local server for the Guardian Tales Android client."""
 
 from . import _compat
 

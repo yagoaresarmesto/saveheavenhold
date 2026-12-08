@@ -4,7 +4,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.accounts.snapshots import preserved_read
 from guardian_tales.campaigns.story_handles import catalog as item_catalog
 from guardian_tales.campaigns.story_loot import grant_item
 from guardian_tales.campaigns.story_quests import save_profile
@@ -57,7 +57,7 @@ def captured_stock(account, entry):
     if not (account.references.directory / STOCK).is_file():
         raise ValueError(f"No captured {offer_key}. Supply it in the account snapshot or {STOCK}")
     external = account.references.json(STOCK)
-    if not isinstance(external, dict) or external.get("client") != CLIENT:
+    if not isinstance(external, dict) or external.get("client") != account.references.client:
         raise ValueError("Shop stock must match the installed client version and region")
     rows = external.get(offer_key)
     validate_stock(entry, rows)

@@ -207,6 +207,37 @@ class ContentPackTests(unittest.TestCase):
             import_pack(self.release / "content-manifest.json", output)
         self.assertFalse(output.exists())
 
+    def test_build_and_import_bind_358_to_its_initial_archive(self):
+        archive_name = "master-global-v3.58.0.Android.zip"
+        marker = self.root / "assetbundle-version"
+        marker.write_text("hash\n3.58.0")
+        index_path = self.root.parent.parent / "manifest.json"
+        index = json.loads(index_path.read_text())
+        index["files"].append(
+            {
+                "path": "resources/files/assetbundle-version",
+                "sha256": hashlib.sha256(marker.read_bytes()).hexdigest(),
+            }
+        )
+        index_path.write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, "must match"):
+            self.prepare()
+        (self.root / INITIAL_ZIP).rename(self.root / archive_name)
+        next(row for row in index["files"] if row["path"].endswith(INITIAL_ZIP))["path"] = (
+            "resources/files/" + archive_name
+        )
+        index_path.write_text(json.dumps(index))
+        manifest = self.prepare()
+        self.assertEqual(manifest["client"]["version"], "3.58.0")
+        path = self.release / "content-manifest.json"
+        output = self.folder / "installed"
+        self.assertEqual(import_pack(path, output)["result"], "PASS")
+        self.assertTrue((output / "resources/files" / archive_name).is_file())
+        manifest["client"]["version"] = "3.57.0"
+        path.write_text(json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            import_pack(path, self.folder / "mixed")
+
     def test_practice_catalogs_round_trip_without_saved_accounts_or_mode_selections(self):
         names = (
             "strings-bin-enUS",

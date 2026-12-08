@@ -32,9 +32,11 @@ def encrypted(data, revision=7):
     return iv + writer.update(raw + bytes([n]) * n) + writer.finalize()
 
 
-def manifest(*, version=431, package="com.kakaogames.gdts", split="", utf8=True):
+def manifest(
+    *, version=431, version_name="3.57.0", package="com.kakaogames.gdts", split="", utf8=True
+):
     attrs = {"package": package, "versionCode": version}
-    attrs["split" if split else "versionName"] = split or "3.57.0"
+    attrs["split" if split else "versionName"] = split or version_name
     strings = ["manifest", *attrs, *(v for v in attrs.values() if isinstance(v, str))]
     pool, offsets = b"", []
     for s in strings:
@@ -73,12 +75,12 @@ def manifest(*, version=431, package="com.kakaogames.gdts", split="", utf8=True)
     return struct.pack("<HHI", 3, 8, 8 + len(chunk) + len(element)) + chunk + element
 
 
-def fixture(root):
+def fixture(root, version_name="3.57.0", code=431):
     dump = root / "dump"
     files = dump / "game/com.kakaogames.gdts/files"
     static = files / "static_data"
     static.mkdir(parents=True)
-    (files / "assetbundle-version").write_text("hash\n3.57.0")
+    (files / "assetbundle-version").write_text(f"hash\n{version_name}")
     table_values = {
         k: []
         for k in (
@@ -108,13 +110,13 @@ def fixture(root):
     apk.mkdir()
     base, native = apk / "base.apk", apk / "split.apk"
     with zipfile.ZipFile(base, "w") as archive:
-        archive.writestr("AndroidManifest.xml", manifest())
+        archive.writestr("AndroidManifest.xml", manifest(version=code, version_name=version_name))
         archive.writestr("assets/" + name, data)
         archive.writestr(
             "assets/bin/Data/Managed/Resources/mscorlib.dll-resources.dat", b"metadata"
         )
     with zipfile.ZipFile(native, "w") as archive:
-        archive.writestr("AndroidManifest.xml", manifest(split="config.arm64_v8a"))
+        archive.writestr("AndroidManifest.xml", manifest(version=code, split="config.arm64_v8a"))
         archive.writestr("lib/arm64-v8a/libil2cpp.so", b"library")
     return dump, files, [base, native]
 
@@ -264,6 +266,41 @@ class DumpInstallationTests(unittest.TestCase):
             self.assertEqual(limit_break(refs)["weapons"]["9010014"], 4)
             self.assertEqual(
                 refs.json("weapon_enhance_debug_catalog.json")["hammer_exp"]["100000"], 14
+            )
+            build_catalogs(tables, directory, "3.58.0")
+            catalog = json.loads((directory / "imported_training_catalog.json").read_text())
+            self.assertEqual(
+                catalog["client"], {"version": "3.58.0", "version_code": 433, "region": "eu"}
+            )
+            self.assertIn(20003, catalog["myth_ids"])
+
+    def test_imports_358_and_rejects_mixed_versions_before_installation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            dump, _, apks = fixture(root / "new", "3.58.0", 433)
+            _, _, old_apks = fixture(root / "old")
+            content = root / "profile/client-data"
+            for selection in ([apks[0], old_apks[1]], old_apks):
+                with self.assertRaisesRegex(ValueError, "must match versions"):
+                    install_dump(dump, selection, content)
+                self.assertFalse(content.exists())
+            with (
+                patch.object(dump_codec, "apk_metadata", return_value=([], [])),
+                patch("guardian_tales.content.dump_catalogs.build_catalogs") as catalogs,
+            ):
+                report = install_dump(dump, apks, content)
+            self.assertEqual(catalogs.call_args.args[2], "3.58.0")
+            self.assertEqual(report["content_id"], "global-3.58.0-device-dump")
+            metadata = json.loads((content / "content-manifest.json").read_text())
+            self.assertEqual(
+                metadata["client"], {"version": "3.58.0", "version_code": 433, "region": "eu"}
+            )
+            self.assertTrue(
+                (content / "resources/files/master-global-v3.58.0.Android.zip").is_file()
+            )
+            self.assertEqual(
+                list(map(Path, imported_apks(content))),
+                sorted((content.resolve() / "installers").glob("*.apk")),
             )
 
     def test_installs_without_a_pack_and_preserves_account_and_sources(self):

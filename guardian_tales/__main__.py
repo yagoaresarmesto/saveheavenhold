@@ -63,7 +63,7 @@ COMMANDS = {
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(description="Guardian Tales 3.57.0 local server prototype")
+    parser = argparse.ArgumentParser(description="Guardian Tales local server prototype")
     parser.add_argument(
         "command",
         choices=COMMANDS,

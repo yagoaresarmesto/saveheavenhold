@@ -123,6 +123,18 @@ class MacBridgeTests(unittest.TestCase):
             ["-t", "7", "reverse", "--no-rebind", "tcp:18080", "tcp:18081"], self.adb.calls
         )
 
+    def test_selected_build_must_match_package_and_backend(self):
+        options = ("--client-version", "3.58.0")
+        with self.assertRaises(SystemExit):
+            self.cli("check", *options)
+        self.adb.package = b"versionCode=433 minSdk=23\n versionName=3.58.0\n"
+        self.assertIn("3.58.0/433", self.cli("check", *options))
+        with self.assertRaises(SystemExit):
+            self.cli("run", *options)
+        self.adb.health = self.adb.health.replace(b"3.57.0", b"3.58.0")
+        with patch.object(mac_bridge.time, "sleep", side_effect=KeyboardInterrupt):
+            self.assertIn("LOCAL PORTS READY", self.cli("run", *options))
+
     def test_partial_failure_preserves_a_concurrent_mapping(self):
         self.adb.race = "tcp:10500"
         with self.assertRaises(SystemExit):

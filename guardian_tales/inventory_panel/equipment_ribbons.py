@@ -4,16 +4,15 @@
 import json
 from datetime import datetime, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.accounts.snapshots import preserved_read
 from guardian_tales.content.release import available_in_client
 
 
-def completed_weapon_books(specs, knowledge, saved):
+def completed_weapon_books(specs, knowledge, saved, version):
     """Mark a family only once every tracked evolution and linked collection is recorded."""
     acquired = {int(key) for key, level in saved.get("ItemCollections", {}).items() if level >= 0}
     if not acquired:
         return set()
-    version = tuple(map(int, CLIENT["version"].split(".")))
     now = datetime.now(timezone.utc)
     claimed = set(saved.get("CustomCollections", []))
     missing_sets = {
@@ -48,7 +47,7 @@ def completed_weapon_books(specs, knowledge, saved):
     return completed
 
 
-def read_completed_books(db, specs, tables):
+def read_completed_books(db, specs, tables, version):
     if (
         "knowledgecollection" not in tables
         or not db.execute(
@@ -59,7 +58,9 @@ def read_completed_books(db, specs, tables):
     saved = preserved_read(db, "/collection/list-all")
     if not saved:
         return set()
-    return completed_weapon_books(specs, json.loads(tables["knowledgecollection"][1]), saved)
+    return completed_weapon_books(
+        specs, json.loads(tables["knowledgecollection"][1]), saved, version
+    )
 
 
 def equipment_ribbons(item, spec, completed):

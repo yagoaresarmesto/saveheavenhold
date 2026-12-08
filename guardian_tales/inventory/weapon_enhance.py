@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
 ROUTE = "/item/enhance-weapon"
@@ -46,7 +45,7 @@ def load_catalog(references):
             "max_limit_breaks",
             "myth_coef",
         }
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["free"] is not True
         or not isinstance(value["level_total_exps"], list)
         or not 1 <= len(value["level_total_exps"]) <= 1000

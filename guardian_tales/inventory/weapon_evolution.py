@@ -6,7 +6,6 @@ from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.administration.admin_test_items import save_profile
 from guardian_tales.administration.test_item_static import item_definitions
 from guardian_tales.inventory_panel.equipment_options import generate, rules_for
@@ -51,8 +50,7 @@ def catalog(body):
     return specs, effects, myth_origins
 
 
-def chain(spec, specs, to_max, now, *, max_rarity=4):
-    version = tuple(map(int, CLIENT["version"].split(".")))
+def chain(spec, specs, to_max, now, version, *, max_rarity=4):
     while spec["Rarity"] < max_rarity:
         links = spec.get("EvolveTo") or {}
         if not isinstance(links, dict):
@@ -105,7 +103,7 @@ def evolved_options(saved, target, effects):
     ]
 
 
-def apply_batch(profile, ids, to_max, specs, effects, *, myth_origins=None):
+def apply_batch(profile, ids, to_max, specs, effects, version, *, myth_origins=None):
     user, record = profile["User"], profile["UserRecord"]
     if not integer(user.get("Cas"), MAX_REVISION - 1) or not integer(
         record.get("Cas"), MAX_REVISION - 1
@@ -134,7 +132,7 @@ def apply_batch(profile, ids, to_max, specs, effects, *, myth_origins=None):
         ):
             raise ValueError("Select a 5-star weapon eligible for Grade 6 evolution")
         steps = (
-            list(chain(source, specs, to_max, now, max_rarity=5 if grade_six else 4))
+            list(chain(source, specs, to_max, now, version, max_rarity=5 if grade_six else 4))
             if source
             else []
         )
@@ -203,6 +201,7 @@ def evolve(account, body, operation_id, route=ROUTE):
                 to_max,
                 specs,
                 effects,
+                account.references.release_version,
                 myth_origins=origins if route == MYTH_ROUTE else None,
             )
             db.executemany(

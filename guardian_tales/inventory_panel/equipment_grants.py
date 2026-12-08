@@ -4,7 +4,6 @@
 import json
 from datetime import datetime, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import integer
 
 from .catalog_grants import CatalogGrants
@@ -21,7 +20,7 @@ def grantable_edition(spec):
 
 
 def standard_variants(native, catalog):
-    version = tuple(map(int, CLIENT["version"].split(".")))
+    version = catalog.refs.release_version
     now = datetime.now(timezone.utc)
     for origin in native.values():
         grade = origin.get("OriginRarity")

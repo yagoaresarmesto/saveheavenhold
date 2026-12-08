@@ -5,7 +5,6 @@ import json
 from bisect import bisect_right
 from datetime import datetime, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.administration.admin_test_items import save_profile
 from guardian_tales.inventory.jewel_upgrade import owned_inventory, target_row
 from guardian_tales.inventory.merch_enhance import level_thresholds
@@ -42,7 +41,7 @@ class MerchGrants(CatalogGrants):
             for ident in group["MerchIds"]
         }
         evolves = data.get("MerchEvolves", [])
-        version = tuple(map(int, CLIENT["version"].split(".")))
+        version = catalog.refs.release_version
         now = datetime.now(timezone.utc)
         for ident in roots & self.merch:
             root = catalog.specs[ident]

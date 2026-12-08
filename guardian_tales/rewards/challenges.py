@@ -3,7 +3,7 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT, is_imported
+from guardian_tales.accounts.snapshots import is_imported
 from guardian_tales.inventory.items import inventory_item
 
 from .challenge_progress import CONDITIONS, MAX_LONG, integer, progress_value
@@ -25,7 +25,7 @@ def load_challenge_catalog(references, imported=False):
         if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
             raise ValueError("Imported challenges require a matching external catalog")
     value = references.json(name)
-    if imported and (not isinstance(value, dict) or value.get("client") != CLIENT):
+    if imported and (not isinstance(value, dict) or value.get("client") != references.client):
         raise ValueError("Invalid imported challenge catalog client")
     groups = value.get("groups") if isinstance(value, dict) else None
     if not isinstance(groups, dict) or not 1 <= len(groups) <= 512:

@@ -1,5 +1,7 @@
 # Offline content: download, file placement and startup
 
+For the Global 3.58.0 (433) raw dump and APKs, follow the branch launcher instructions. The prepared Drive pack below targets 3.57.0 (431). [3.58.0 setup and verification](global-3.58.md)
+
 Use this guide to prepare the server and its local content without contacting
 the official game services. Get the matching 3.57.0 EU content pack from the
 Drive folder supplied with your setup files. GitHub hosts the source and launcher.

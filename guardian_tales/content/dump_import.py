@@ -9,16 +9,16 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from guardian_tales.accounts.snapshots import CLIENT
+from guardian_tales.client_versions import VERSION_CODES, client_identity, initial_zip
 from guardian_tales.modes.guild.raid_static import compress, decode, digest, records
 
 from . import dump_codec, dump_maps
 from .content_pack import (
     FORMAT,
-    INITIAL_ZIP,
     MAX_EXPANDED_BYTES,
     RESOURCE_PREFIXES,
     _progress,
+    bundle_version,
     check,
     metadata,
     new_directory,
@@ -44,13 +44,14 @@ def game_directory(selection):
     source = found[0].resolve()
     if source.parent.name.startswith("com.kakaogames.") and source.parent.name != PACKAGE:
         raise ValueError(
-            "This launcher supports Global com.kakaogames.gdts 3.57.0; this is a regional dump."
+            "This launcher supports Global com.kakaogames.gdts; this is a regional dump."
         )
     return source
 
 
-def inspect_apks(paths):
+def inspect_apks(paths, expected_version=None):
     result, splits, base, native = [], set(), None, None
+    version_codes = set()
     for path in paths:
         path = Path(path).resolve(strict=True)
         with zipfile.ZipFile(path) as archive:
@@ -58,17 +59,25 @@ def inspect_apks(paths):
             if entries.count("AndroidManifest.xml") != 1:
                 raise ValueError("An APK has a missing or repeated Android manifest")
             row = dump_codec.apk_manifest(archive.read("AndroidManifest.xml"))
-            if row.get("package") != PACKAGE or row.get("versionCode") != 431:
+            code = row.get("versionCode")
+            if row.get("package") != PACKAGE or code not in VERSION_CODES.values():
                 raise ValueError(
-                    "Unsupported APK: select Global com.kakaogames.gdts 3.57.0 (431) and its matching splits. New versions need a compatibility update."
+                    f"Unsupported APK: select Global {PACKAGE} ({', '.join(VERSION_CODES)}) and its matching splits."
+                )
+            version_codes.add(code)
+            if len(version_codes) != 1 or (
+                expected_version is not None and VERSION_CODES.get(expected_version) != code
+            ):
+                raise ValueError(
+                    "The base APK, splits and selected game resources must match versions"
                 )
             split = row.get("split", "")
             if split in splits:
                 raise ValueError("Select one base APK and each matching split only once")
             splits.add(split)
             if not split:
-                if row.get("versionName") != "3.57.0":
-                    raise ValueError("The base APK version must be 3.57.0")
+                if VERSION_CODES.get(row.get("versionName")) != code:
+                    raise ValueError("Unsupported APK: the base version name and code do not match")
                 base = path
             if "lib/arm64-v8a/libil2cpp.so" in entries:
                 if native is not None:
@@ -106,10 +115,8 @@ def _public_files(source):
         path = source / name
         if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(source):
             result[name] = path
-    if "assetbundle-version" not in result or (
-        result["assetbundle-version"].read_text().splitlines()[-1] != "3.57.0"
-    ):
-        raise ValueError("The dumped resources must match game version 3.57.0")
+    if "assetbundle-version" not in result:
+        raise ValueError("The dump is missing its assetbundle-version marker")
     return result
 
 
@@ -225,11 +232,12 @@ def prepare_dump(selection, apk_paths, output, *, progress=None):
     from .dump_catalogs import build_catalogs
 
     source = game_directory(selection)
-    paths, base, native = inspect_apks(apk_paths)
     output = new_directory(output)
     if output.is_relative_to(source) or source.is_relative_to(output):
         raise ValueError("Install outside the selected source dump")
     files = _public_files(source)
+    version = bundle_version(files["assetbundle-version"])
+    paths, base, native = inspect_apks(apk_paths, version)
     expected = {}
     for line in dump_codec.decrypt(files["Android.index"].read_bytes())[1].decode().splitlines():
         parts = line.split("\t")
@@ -329,7 +337,7 @@ def prepare_dump(selection, apk_paths, output, *, progress=None):
             ).encode()
         )
     )
-    build_catalogs(tables, reference)
+    build_catalogs(tables, reference, version)
     maps = _maps(local_files, tables, ivs, reference, progress)
     groups = {}
     for name in installed:
@@ -338,7 +346,7 @@ def prepare_dump(selection, apk_paths, output, *, progress=None):
             group, sep, _ = relative.partition("/")
             if sep:
                 groups.setdefault(ONDEMAND + group + ".zip", []).append((name, relative))
-    groups[INITIAL_ZIP] = [
+    groups[initial_zip(version)] = [
         (n, n) for n in installed if not n.startswith((ONDEMAND, "media/", "static_data/"))
     ]
     advance = _progress("Building offline download archives", len(groups), progress)
@@ -361,8 +369,8 @@ def prepare_dump(selection, apk_paths, output, *, progress=None):
     refs = {p.name: metadata(p) for p in reference.iterdir()}
     manifest = {
         "format": FORMAT,
-        "content_id": "global-3.57.0-device-dump",
-        "client": CLIENT,
+        "content_id": f"global-{version}-device-dump",
+        "client": client_identity(version),
         "parts": [],
         "expand": [],
         "payload": {

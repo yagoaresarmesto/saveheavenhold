@@ -32,7 +32,7 @@ def now_utc():
 
 
 @lru_cache(maxsize=1)
-def catalog(path, stamp, size):
+def catalog(path, stamp, size, version):
     tables = source_tables(path.read_bytes())
     if "deathmatch" not in tables or "stages" not in tables:
         raise ValueError("Install the matching Death Match reference")
@@ -50,7 +50,7 @@ def catalog(path, stamp, size):
         and any(
             s["Id"] == stage
             and "DeathMatch" in (s.get("Event") or [])
-            and solo_dungeons.available(s)
+            and solo_dungeons.available(s, version)
             for s in json.loads(tables["stages"][1])
         )
     ):
@@ -71,7 +71,7 @@ def definitions(account):
     if not path.is_file():
         raise ValueError("Install the matching Death Match reference")
     stat = path.stat()
-    return catalog(path, stat.st_mtime_ns, stat.st_size)
+    return catalog(path, stat.st_mtime_ns, stat.st_size, account.references.release_version)
 
 
 def selected(account, profile):

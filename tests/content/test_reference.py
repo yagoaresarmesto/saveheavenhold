@@ -1,18 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
 """External bootstrap inputs are optional until the matching API is requested."""
 
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from guardian_tales.content.reference import ReferenceData, compressed_empty_list
+from guardian_tales.rewards.stamina_regen import load_catalog
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import PacketError, parse_packet
 from guardian_tales.runtime.protocol import Packet, encode_packet
 
 
 class ReferenceTests(unittest.TestCase):
+    def test_gameplay_catalog_must_match_the_active_content_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "reference"
+            reference.mkdir()
+            client = {"version": "3.58.0", "version_code": 433, "region": "eu"}
+            (root / "content-manifest.json").write_text(json.dumps({"client": client}))
+            path = reference / "stamina_regen_catalog.json"
+            catalog = {"client": client, "base_max": 50, "interval_minutes": 10}
+            path.write_text(json.dumps(catalog))
+            refs = ReferenceData(reference)
+            self.assertEqual(load_catalog(refs), catalog)
+            catalog["client"] = {"version": "3.57.0", "version_code": 431, "region": "eu"}
+            path.write_text(json.dumps(catalog))
+            with self.assertRaises(ValueError):
+                load_catalog(refs)
+
     def test_empty_account_templates_do_not_require_captured_bootstrap_bodies(self):
         with tempfile.TemporaryDirectory() as directory:
             references = ReferenceData(directory)

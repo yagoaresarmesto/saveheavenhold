@@ -47,7 +47,7 @@ class InventoryCatalog:
             catalog,
             thresholds,
             hero_name_keys,
-            read_completed_books(db, self.specs, tables),
+            read_completed_books(db, self.specs, tables, references.release_version),
         )
         self.names = self.equipment.names | NAMES
         for encoded in active_specs(db):

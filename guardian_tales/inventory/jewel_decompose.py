@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
 from .weapon_enhance import decimal_id
@@ -28,7 +27,7 @@ def load_catalog(references):
         not isinstance(catalog, dict)
         or set(catalog)
         != {"client", "preserve_sources", "powder_asset_id", "grade_yields", "jewels"}
-        or catalog["client"] != CLIENT
+        or catalog["client"] != references.client
         or catalog["preserve_sources"] is not True
         or type(catalog["powder_asset_id"]) is not int
         or catalog["powder_asset_id"] != POWDER

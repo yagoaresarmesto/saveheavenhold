@@ -6,7 +6,6 @@ import json
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.campaigns.story_quests import grant, save_profile
 from guardian_tales.content.release import available_in_client
 from guardian_tales.modes.guild.raid_static import source_tables
@@ -14,7 +13,6 @@ from guardian_tales.settlement.village import MAX_REVISION, integer
 
 CLAIM = "/user/claim-one-act-play-rewards"
 ROUTES = (CLAIM,)
-VERSION = tuple(map(int, CLIENT["version"].split(".")))
 
 
 @lru_cache(maxsize=1)
@@ -58,7 +56,9 @@ def handle(account, route, body, operation_id=None):
     if (
         not scene
         or not scene["Visible"]
-        or not available_in_client(scene, VERSION, datetime.now(timezone.utc))
+        or not available_in_client(
+            scene, account.references.release_version, datetime.now(timezone.utc)
+        )
     ):
         raise ValueError("This episode is unavailable in the local client")
     db = account.db

@@ -51,18 +51,18 @@ def saved_room(db, owner):
 
 
 @lru_cache(maxsize=1)
-def catalog(path, stamp, size):
+def catalog(path, stamp, size, version):
     tables = source_tables(path.read_bytes())
     if not {"coopexpedition", "stages", "items", "guardianlevel"} <= tables.keys():
         raise ValueError("A private Co-op room requires the matching Expedition reference")
     data = json.loads(tables["coopexpedition"][1])
-    chapters = {r["Id"] for r in data["Chapters"] if available(r)}
+    chapters = {r["Id"] for r in data["Chapters"] if available(r, version)}
     stages = {
         r["Id"]: r
         for r in json.loads(tables["stages"][1])
         if r.get("ChapterId") in chapters
         and any(s.startswith("CoopExpedition") for s in r.get("Event") or ())
-        and available(r)
+        and available(r, version)
     }
     return (
         stages,
@@ -82,7 +82,7 @@ def definitions(account):
     if not path.is_file():
         raise ValueError("Co-op Expedition requires the installed game reference")
     stat = path.stat()
-    return catalog(path, stat.st_mtime_ns, stat.st_size)
+    return catalog(path, stat.st_mtime_ns, stat.st_size, account.references.release_version)
 
 
 def select_stage(account, profile, ident, data, changing=False):

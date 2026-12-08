@@ -1,5 +1,7 @@
 # Windows launcher
 
+For Global 3.58.0 (433), use the source launcher and a new profile. The released launcher instructions below refer to 3.57.0 (431). [3.58.0 setup and verification](global-3.58.md)
+
 Extract the complete Windows x64 ZIP into a writable folder and double-click **Launcher.exe**. Python, OpenSSL and the dashboard readers are included. Keep the emulator installation and your downloaded game files separate. The launcher stores your profile in **Player data**, next to **Application**.
 
 **First use with your own files.** In **Setup → Game files → Select game folder**, choose your raw device dump. Then select **base.apk and all its matching splits together**, or one complete `.apks` archive. The launcher recognizes `game/com.kakaogames.gdts/files`, `Android/data/com.kakaogames.gdts/files`, and the `files` directory itself. APK manifests and resource versions must identify **Global 3.57.0 (431), ARM64**. KR clients and newer versions require a compatibility update and are rejected before installation.

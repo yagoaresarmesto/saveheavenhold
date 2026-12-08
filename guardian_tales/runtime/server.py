@@ -54,6 +54,7 @@ class LocalServer:
             )
             self.db.commit()
             self.guests = GuestStore(self.db, reference_dir)
+            self.client_version = self.guests.references.client_version
             self.guests.references.static_cache = StaticCache(self.data_dir / "static-cache")
         except BaseException:
             if hasattr(self, "db"):
@@ -72,7 +73,7 @@ class LocalServer:
     def status(self):
         imported = is_imported(self.db)
         return dict(
-            service="Guardian Tales 3.57.0 local",
+            service=f"Guardian Tales {self.client_version} local",
             stage="local_guest_prologue",
             authentication_implemented=True,
             local_guest_sign_in_implemented=True,
@@ -174,7 +175,11 @@ class LocalServer:
             else:
                 request_body = json.loads(raw.decode("utf-8-sig"))
                 code, value = dispatch_platform(
-                    parts[1], request_body, self.ports["api"], guest_store=self.guests
+                    parts[1],
+                    request_body,
+                    self.ports["api"],
+                    guest_store=self.guests,
+                    version=self.client_version,
                 )
                 if code == 200:
                     self.bump("platform:" + parts[1])
@@ -229,7 +234,7 @@ class LocalServer:
         self.bump("connections")
         try:
             hello = await asyncio.wait_for(reader.readexactly(16), 10)
-            if hello.rstrip(b"\0") != b"3.57.0":
+            if hello != self.client_version.encode("ascii").ljust(16, b"\0"):
                 self.bump("unsupported_client_version")
                 return
             seed = secrets.randbelow(0x70000000) + 0x10000000
@@ -427,7 +432,7 @@ async def run(args):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Local single-guest server for Guardian Tales 3.57.0.")
+    p = argparse.ArgumentParser(description="Local single-guest server for Guardian Tales.")
     p.add_argument("--data-dir", type=Path, default=Path("local/state"))
     p.add_argument("--api-port", type=int, default=10100)
     p.add_argument("--auth-port", type=int, default=10500)

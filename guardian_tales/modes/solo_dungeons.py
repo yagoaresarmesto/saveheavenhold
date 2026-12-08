@@ -31,29 +31,29 @@ def region(value):
     return value
 
 
-def available(row):
+def available(row, client_version):
     version = region(row.get("VersionFrom"))
-    if version and tuple(int(part) for part in version.lstrip("v").split(".")) > (3, 57, 0):
+    if version and tuple(int(part) for part in version.lstrip("v").split(".")) > client_version:
         return False
     return region(row.get("IsBlocked ", row.get("IsBlocked", False))) is not True
 
 
 @lru_cache(maxsize=2)
-def _stages(path, stamp, size):
+def _stages(path, stamp, size, version):
     tables = source_tables(path.read_bytes())
     rows = json.loads(tables["stages"][1])
     towers = json.loads(tables["tower2"][1]) if "tower2" in tables else {}
     caps = {}
     for family, offset in (("Towers", 20000), ("ElementalTowers", 23000), ("HeroTowers", 29000)):
         for row in towers.get(family, []):
-            if available(row):
+            if available(row, version):
                 caps[offset + row["ChapterId"]] = region(
                     row.get("Floors", row.get("TotalFloors", row.get("TotalFloor")))
                 )
     return {
         row["Id"]: row
         for row in rows
-        if available(row)
+        if available(row, version)
         and (
             "Tower" in (row.get("Event") or [])
             and 1 <= row["StageNo"] <= (caps.get(row["Id"] // 10000) or 0)
@@ -67,7 +67,7 @@ def stages(account):
     if not path.is_file():
         raise ValueError("Dungeon stages require the matching client static data")
     stat = path.stat()
-    return _stages(path, stat.st_mtime_ns, stat.st_size)
+    return _stages(path, stat.st_mtime_ns, stat.st_size, account.references.release_version)
 
 
 def save_run(db, mode, stage, state):

@@ -9,6 +9,7 @@ import time
 from http.client import HTTPConnection
 from pathlib import Path
 
+from guardian_tales.client_versions import DEFAULT_VERSION, VERSION_CODES, installed_version
 from guardian_tales.launcher.session import (
     Session,
     apk_files,
@@ -181,14 +182,17 @@ def game_installed(device):
     return f"package:{PACKAGE}".encode() in installed.splitlines()
 
 
-def install_game(adb, serial, selection, *, device=None):
+def install_game(adb, serial, selection, *, device=None, version=DEFAULT_VERSION):
+    from guardian_tales.content.dump_import import inspect_apks
+
     device = device or LocalDevice(adb, serial)
     if game_installed(device):
-        device.inspect()
-        return "Guardian Tales 3.57.0 (431) is already installed."
+        device.inspect(version)
+        return f"Guardian Tales {version} ({VERSION_CODES[version]}) is already installed."
     if isinstance(selection, (str, os.PathLike)):
         selection = [selection]
     with apk_files(selection) as packages:
+        inspect_apks(packages, expected_version=version)
         action = "install-multiple" if len(packages) > 1 else "install"
         reply = subprocess.run(
             [*device.server, "-t", device.transport, action, "--pkg", PACKAGE, *packages],
@@ -198,8 +202,8 @@ def install_game(adb, serial, selection, *, device=None):
         )
         if reply.returncode or "Success" not in reply.stdout:
             raise ValueError((reply.stderr or reply.stdout).strip() or "ADB installation failed.")
-    device.inspect()
-    return "Guardian Tales 3.57.0 (431) installed and verified."
+    device.inspect(version)
+    return f"Guardian Tales {version} ({VERSION_CODES[version]}) installed and verified."
 
 
 class MacSession(Session):
@@ -213,7 +217,8 @@ class MacSession(Session):
         if not content_status(self.content) or not (self.state / "server.sqlite3").is_file():
             raise ValueError("Import the content pack and account in Setup first.")
         device = device or LocalDevice(adb, serial)
-        device.inspect()
+        self.client_version = installed_version(self.content)
+        device.inspect(self.client_version)
         expected_identity = device.identity()
         require_free_ports((10100, 10500, 17657, 17658, 18081))
         status("Preparing local certificates…")
@@ -276,6 +281,8 @@ class MacSession(Session):
                         "android-bridge",
                         "mac",
                         "play",
+                        "--client-version",
+                        self.client_version,
                         "--adb",
                         adb,
                         "--serial",
@@ -309,7 +316,7 @@ class MacSession(Session):
             if response.status != 200:
                 raise ValueError(f"Local game status returned HTTP {response.status}.")
             health = json.load(response)
-            if health.get("service") != "Guardian Tales 3.57.0 local":
+            if health.get("service") != f"Guardian Tales {self.client_version} local":
                 raise ValueError("The local status port belongs to another service.")
             return health
         finally:

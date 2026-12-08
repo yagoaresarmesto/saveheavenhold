@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from guardian_tales.content.reference import default_cert_dir
 from guardian_tales.runtime.bootstrap import BootstrapSession, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
+from guardian_tales.runtime.probe import probe, probe_bootstrap, probe_platform
 from guardian_tales.runtime.protocol import (
     Packet,
     PacketError,
@@ -324,6 +325,30 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
         self.assertEqual(self.server.status()["counters"]["unsupported_client_version"], 1)
         await self.finish(writer)
+
+    async def test_358_installation_accepts_only_matching_platform_and_game_clients(self):
+        await self.server.close()
+        content = Path(self.temp.name) / "content"
+        references = content / "reference"
+        references.mkdir(parents=True)
+        (content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433, "region": "eu"}})
+        )
+        self.server = LocalServer(self.temp.name, 0, 0, 0, reference_dir=references)
+        await self.server.start()
+        self.assertEqual(self.server.status()["service"], "Guardian Tales 3.58.0 local")
+        for version in (b"3.57.0", b"3.59.0"):
+            reader, writer = await self.connect(version=version)
+            self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+            await self.finish(writer)
+        with self.assertRaisesRegex(ValueError, "platform HTTP status"):
+            await probe_platform(self.server.ports["auth"], version="3.57.0")
+        platform = await probe_platform(self.server.ports["auth"], version="3.58.0")
+        self.assertTrue(platform["app_info_received"])
+        result = await probe(self.server.ports["api"], count=1, version="3.58.0")
+        self.assertTrue(result["pongs"][0]["echo_matches"])
+        guest = await probe_bootstrap(self.server.ports["api"], version="3.58.0")
+        self.assertTrue(guest["starter_profile_received"])
 
     async def test_invalid_frame_does_not_kill_listener(self):
         reader, writer = await self.connect()

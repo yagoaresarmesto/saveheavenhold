@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "guardian-tales-local-server"
 version = "0.1.0"
-description = "Experimental single-guest local server for the Guardian Tales 3.57.0 Android client"
+description = "Experimental single-guest local server for the Guardian Tales Android client"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

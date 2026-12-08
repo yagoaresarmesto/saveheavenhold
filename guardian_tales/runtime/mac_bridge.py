@@ -11,7 +11,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from .android_bridge import PACKAGE, command, preflight
+from guardian_tales.client_versions import DEFAULT_VERSION, VERSION_CODES
+
+from .android_bridge import PACKAGE, command, matches_build, preflight
 from .state_lock import StateLock
 
 
@@ -68,16 +70,16 @@ class LocalDevice:
             raise ValueError("Cannot identify this Android installation")
         return hashlib.sha256(value.lower()).hexdigest()
 
-    def inspect(self):
+    def inspect(self, version=DEFAULT_VERSION):
         release = self.call("shell", "getprop", "ro.build.version.release").decode().strip()
         abis = self.call("shell", "getprop", "ro.product.cpu.abilist").decode().strip().split(",")
         package = self.call("shell", "dumpsys", "package", PACKAGE).decode(errors="replace")
         if "arm64-v8a" not in abis:
             raise ValueError("The selected device does not advertise arm64-v8a")
-        if not re.search(r"\bversionName=3\.57\.0\b(?=\s|$)", package) or not re.search(
-            r"\bversionCode=431(?=\s|$)", package
-        ):
-            raise ValueError("Install the European Google Play build 3.57.0/431 on this device")
+        if not matches_build(package, version):
+            raise ValueError(
+                f"Install the European Google Play build {version}/{VERSION_CODES[version]} on this device"
+            )
         return release
 
     def mappings(self):
@@ -88,7 +90,7 @@ class LocalDevice:
                 pairs[source] = target
         return pairs
 
-    def check_health(self):
+    def check_health(self, version=DEFAULT_VERSION):
         response = self.call(
             "shell",
             "-T",
@@ -100,7 +102,7 @@ class LocalDevice:
         )
         header, _, body = response.partition(b"\r\n\r\n")
         if not re.match(rb"HTTP/1\.[01] 200\b", header) or (
-            json.loads(body).get("service") != "Guardian Tales 3.57.0 local"
+            json.loads(body).get("service") != f"Guardian Tales {version} local"
         ):
             raise ValueError(
                 "Android could not verify the backend through its loopback health port"
@@ -122,7 +124,7 @@ class ForwardSession:
         temporary.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path)
 
-    def start(self, cdn_port):
+    def start(self, cdn_port, version=DEFAULT_VERSION):
         if self.path.exists():
             raise ValueError("Restore the previous Mac forwarding session first")
         ports = port_pairs(cdn_port)
@@ -148,7 +150,7 @@ class ForwardSession:
                         record["ports"].pop()
                         self.save(record)
                     raise
-            self.device.check_health()
+            self.device.check_health(version)
         except BaseException:
             self.restore()
             raise
@@ -202,6 +204,7 @@ def main(argv=None):
     parser.add_argument("--session-dir", type=Path, default=Path("local/mac-android-bridge"))
     parser.add_argument("--cert-dir", type=Path, default=Path("local/client-tls"))
     parser.add_argument("--cdn-port", type=int, default=18081)
+    parser.add_argument("--client-version", choices=VERSION_CODES, default=DEFAULT_VERSION)
     parser.add_argument(
         "--expected-identity", help="Require the Android installation selected by the launcher"
     )
@@ -217,9 +220,12 @@ def main(argv=None):
             )
         if args.action == "check":
             device.identity()
-            release = device.inspect()
+            release = device.inspect(args.client_version)
             device.mappings()
-            print(f"ADB CHECK PASSED: {args.serial}, Android {release}, ARM64, game 3.57.0/431.")
+            print(
+                f"ADB CHECK PASSED: {args.serial}, Android {release}, ARM64, "
+                f"game {args.client_version}/{VERSION_CODES[args.client_version]}."
+            )
             return
         args.session_dir.mkdir(parents=True, exist_ok=True)
         with StateLock(args.session_dir):
@@ -231,14 +237,14 @@ def main(argv=None):
 
                 if session.path.exists():
                     raise ValueError("Restore the previous Mac forwarding session first")
-                MacPlayBridge(args.session_dir, device, args.cert_dir, args.cdn_port).run(
-                    args.minutes
-                )
+                MacPlayBridge(
+                    args.session_dir, device, args.cert_dir, args.cdn_port, args.client_version
+                ).run(args.minutes)
                 return
             else:
-                device.inspect()
-                preflight(args.cert_dir, args.cdn_port)
-                session.start(args.cdn_port)
+                device.inspect(args.client_version)
+                preflight(args.cert_dir, args.cdn_port, args.client_version)
+                session.start(args.cdn_port, args.client_version)
                 try:
                     print("LOCAL PORTS READY: Android verified the local backend.", flush=True)
                     deadline = time.monotonic() + args.minutes * 60

@@ -18,6 +18,7 @@ from guardian_tales.launcher import updates
 from guardian_tales.launcher.session import PACKAGE, Session, SessionIssue, apk_files, install_apks
 from guardian_tales.launcher.setup import export_account, import_account, install_content
 from guardian_tales.runtime.state_lock import StateLock
+from tests.content.test_dump_import import manifest as apk_manifest
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
@@ -33,16 +34,20 @@ class LauncherViewTests(unittest.TestCase):
             try:
                 ui = Launcher(root, Path(temp))
                 self.assertEqual(ui.dump_button.winfo_manager(), "pack")
+                (Path(temp) / "APKs").mkdir()
                 with (
                     patch("guardian_tales.launcher.ui.filedialog.askdirectory", return_value=temp),
                     patch(
                         "guardian_tales.launcher.ui.filedialog.askopenfilenames",
                         return_value=("base.apk", "split.apk"),
-                    ),
+                    ) as picker,
                     patch.object(ui, "task") as task,
                     patch("guardian_tales.launcher.ui.install_dump") as install,
                 ):
                     ui.pick_dump()
+                    self.assertEqual(
+                        Path(picker.call_args.kwargs["initialdir"]), Path(temp) / "APKs"
+                    )
                     task.call_args.args[1]()
                     install.assert_called_once_with(
                         temp,
@@ -511,7 +516,7 @@ class LauncherPlayTests(unittest.TestCase):
             patch.object(sessions, "install_apks") as install,
         ):
             self.session.start(self.cli, self.target, self.status)
-        install.assert_called_once_with(self.cli, self.target, packages)
+        install.assert_called_once_with(self.cli, self.target, packages, "3.57.0")
         self.assertIn("game", self.session.workers)
 
     def test_play_opens_only_the_selected_package_after_readiness(self):
@@ -574,6 +579,23 @@ class LauncherPlayTests(unittest.TestCase):
         self.assertEqual(missing.exception.action, "Install APK files")
         self.assertFalse(self.session.workers)
 
+    def test_selected_content_sets_device_build_and_bridge_preflight(self):
+        self.session.content.mkdir()
+        (self.session.content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0"}})
+        )
+        self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
+        with self.assertRaisesRegex(SessionIssue, r"3\.58\.0 \(433\)"):
+            self.session.start(self.cli, self.target, self.status)
+        self.assertFalse(self.session.workers)
+        self.device.adb.return_value = b"versionName=3.58.0\nversionCode=433"
+        with patch.object(sessions, "preflight") as preflight:
+            self.session.start(self.cli, self.target, self.status)
+        preflight.assert_called_once_with(self.session.cert, 18081, "3.58.0")
+        args = self.session.spawn.call_args.args[1]
+        self.assertEqual(args[args.index("--client-version") + 1], "3.58.0")
+        self.session.stop()
+
     def test_service_timeout_names_the_log_and_never_opens_android(self):
         self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
         for stage, log in enumerate(("game", "cdn", "bridge")):
@@ -605,7 +627,8 @@ class LauncherDeviceTests(unittest.TestCase):
             if args[0] == "install-multiple":
                 self.assertEqual(args[1:3], ("--pkg", "com.kakaogames.gdts"))
                 installed.extend(map(Path, args[3:]))
-                self.assertEqual([p.read_bytes() for p in installed], [b"base", b"arm64"])
+                with zipfile.ZipFile(installed[1]) as split:
+                    self.assertIn("lib/arm64-v8a/libil2cpp.so", split.namelist())
                 return b"Success"
             return b"versionName=3.57.0\nversionCode=431 minSdk=28"
 
@@ -613,9 +636,17 @@ class LauncherDeviceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             bundle = Path(temp) / "guardian tales 3.57.0.APKS"
             with zipfile.ZipFile(bundle, "w") as archive:
-                archive.writestr("split_config.arm64_v8a.apk", b"arm64")
+                for split in ("config.arm64_v8a", ""):
+                    apk = io.BytesIO()
+                    with zipfile.ZipFile(apk, "w") as inner:
+                        inner.writestr("AndroidManifest.xml", apk_manifest(split=split))
+                        if split:
+                            inner.writestr("lib/arm64-v8a/libil2cpp.so", b"library")
+                    archive.writestr(f"split_{split}.apk" if split else "base.apk", apk.getvalue())
                 archive.writestr("metadata.json", b"{}")
-                archive.writestr("base.apk", b"base")
+            with self.assertRaises(ValueError):
+                install_apks("cli", (2, "Test"), [str(bundle)], "3.58.0")
+            self.assertFalse(installed)
             self.assertIn("verified", install_apks("cli", (2, "Test"), [str(bundle)]))
         self.assertEqual(len(installed), 2)
         self.assertFalse(any(p.exists() for p in installed))
@@ -645,8 +676,10 @@ class LauncherDeviceTests(unittest.TestCase):
     def test_missing_game_installs_selected_split_set_and_checks_build(self, connect):
         device = Mock()
         connect.return_value = device
-        device.adb.side_effect = [b"", b"Success", b"versionName=3.57.0\nversionCode=431 minSdk=28"]
-        install_apks("cli", (2, "Test"), ["base.apk", "arm64.apk"])
+        device.adb.side_effect = [b"", b"Success", b"versionName=3.58.0\nversionCode=433 minSdk=28"]
+        with patch("guardian_tales.content.dump_import.inspect_apks") as inspect:
+            install_apks("cli", (2, "Test"), ["base.apk", "arm64.apk"], "3.58.0")
+        inspect.assert_called_once_with(["base.apk", "arm64.apk"], expected_version="3.58.0")
         device.adb.assert_any_call(
             "install-multiple", "--pkg", "com.kakaogames.gdts", "base.apk", "arm64.apk"
         )
