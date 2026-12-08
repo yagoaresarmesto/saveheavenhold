@@ -22,6 +22,100 @@ from guardian_tales.runtime.state_lock import StateLock
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
 class LauncherViewTests(unittest.TestCase):
+    def apk_update_launcher(self):
+        import tkinter as tk
+
+        from guardian_tales.launcher.ui import Launcher
+
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = tk.Tk()
+        root.withdraw()
+
+        def close_window():
+            for event in root.tk.splitlist(root.tk.call("after", "info")):
+                root.after_cancel(event)
+            root.destroy()
+
+        self.addCleanup(close_window)
+        with patch.object(Launcher, "detect"):
+            ui = Launcher(root, profile)
+        self.enterContext(patch("threading.Thread.start", lambda thread: thread.run()))
+        self.enterContext(
+            patch("guardian_tales.launcher.ui.content_status", return_value="verified")
+        )
+        ui.session.content.mkdir(parents=True)
+        (ui.session.content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
+        )
+        ui.session.state.mkdir()
+        (ui.session.state / "server.sqlite3").touch()
+        target = (2, "Local_GT")
+        ui.choices["MuMu 2 · Local_GT"] = target
+        ui.target.set("MuMu 2 · Local_GT")
+        ui.settings["confirmed"] = list(target)
+        ui.render()
+        return ui, target
+
+    def test_play_confirms_an_in_place_update_and_resumes_with_the_imported_apks(self):
+        from guardian_tales.launcher import ui as view
+
+        ui, target = self.apk_update_launcher()
+        (ui.session.content / "installers").mkdir()
+        retained = ["imported/base.apk", "imported/arm64.apk"]
+        upgrade = sessions.GameUpdateRequired("3.57.0", "3.58.0")
+        with (
+            patch.object(ui.session, "start", side_effect=[upgrade, upgrade, None]) as start,
+            patch.object(view, "imported_apks", return_value=retained),
+            patch.object(view.filedialog, "askopenfilenames") as pick,
+            patch.object(view.messagebox, "askyesno", side_effect=[False, True]) as confirm,
+            patch.object(view, "install_apks", return_value="Updated") as install,
+        ):
+            ui.start_button.invoke()
+            ui.poll()
+            confirm.assert_called_once()
+            for detail in ("Local_GT", "3.57.0", "3.58.0"):
+                self.assertIn(detail, confirm.call_args.args[1])
+            self.assertEqual(start.call_count, 1)
+            install.assert_not_called()
+            ui.start_button.invoke()
+            ui.poll()
+            self.assertEqual(confirm.call_count, 2)
+            pick.assert_not_called()
+            install.assert_called_once_with(
+                ui.cli, target, retained, version="3.58.0", allow_update=True
+            )
+            self.assertEqual(start.call_count, 3)
+            self.assertEqual(start.call_args.args[1], target)
+            self.assertTrue(start.call_args.kwargs["launch_game"])
+
+    def test_install_button_reuses_imported_apks_or_offers_a_picker_for_a_prepared_pack(self):
+        from guardian_tales.launcher import ui as view
+
+        ui, target = self.apk_update_launcher()
+        retained = ["imported/base.apk", "imported/arm64.apk"]
+        selected = ("download/base.apk", "download/arm64.apk")
+        with (
+            patch.object(ui.session, "start") as start,
+            patch.object(view, "imported_apks", return_value=retained),
+            patch.object(view.filedialog, "askopenfilenames", return_value=selected) as pick,
+            patch.object(view.messagebox, "askyesno", return_value=True),
+            patch.object(view, "install_apks", return_value="Updated") as install,
+        ):
+            ui.apk.invoke()
+            ui.poll()
+            pick.assert_called_once()
+            install.assert_called_once_with(
+                ui.cli, target, selected, version="3.58.0", allow_update=True
+            )
+            (ui.session.content / "installers").mkdir()
+            ui.apk.invoke()
+            ui.poll()
+            self.assertEqual(pick.call_count, 1)
+            install.assert_called_with(
+                ui.cli, target, retained, version="3.58.0", allow_update=True
+            )
+            start.assert_not_called()
+
     def test_game_file_pickers_install_or_replace_the_selected_content(self):
         import tkinter as tk
 
@@ -582,8 +676,11 @@ class LauncherPlayTests(unittest.TestCase):
             json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
         )
         self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
-        with self.assertRaisesRegex(SessionIssue, r"3\.58\.0 \(build 433\)"):
+        with self.assertRaises(sessions.GameUpdateRequired) as update:
             self.session.start(self.cli, self.target, self.status)
+        self.assertEqual(update.exception.action, "Update game")
+        self.assertEqual(update.exception.installed_version, "3.57.0")
+        self.assertEqual(update.exception.version, "3.58.0")
         self.assertFalse(self.session.workers)
         self.device.adb.return_value = b"versionName=3.58.0\nversionCode=433"
         self.session.start(self.cli, self.target, self.status)
@@ -645,6 +742,71 @@ class LauncherPlayTests(unittest.TestCase):
 
 
 class LauncherDeviceTests(unittest.TestCase):
+    @patch("guardian_tales.launcher.session.connect_device")
+    def test_confirmed_update_replaces_the_package_and_checks_the_new_build(self, connect):
+        device = connect.return_value
+        older = b"versionName=3.57.0\nversionCode=431"
+        device.adb.side_effect = [
+            b"package:/installed/base.apk",
+            older,
+            b"Performing Streamed Install\nSuccess\n",
+            b"versionName=3.58.0\nversionCode=433",
+        ]
+        files = ["base.apk", "arm64.apk"]
+        with patch("guardian_tales.content.dump_import.inspect_apks") as inspect:
+            result = install_apks("cli", (2, "Test"), files, version="3.58.0", allow_update=True)
+        inspect.assert_called_once_with(files, expected_version="3.58.0")
+        device.adb.assert_any_call("install-multiple", "-r", "--pkg", PACKAGE, *files)
+        self.assertEqual(
+            [c.args[0] for c in device.adb.call_args_list],
+            ["shell", "shell", "install-multiple", "shell"],
+        )
+        self.assertIn("updated and verified", result)
+
+    @patch("guardian_tales.launcher.session.connect_device")
+    def test_update_requires_approval_and_never_downgrades_or_replaces_unknown_builds(
+        self, connect
+    ):
+        device = connect.return_value
+        cases = (
+            (b"versionName=3.57.0\nversionCode=431", "3.58.0", False, "Update game"),
+            (b"versionName=3.58.0\nversionCode=433", "3.57.0", True, "Refresh MuMu"),
+            (b"versionName=3.57.0\nversionCode=430", "3.58.0", True, "Refresh MuMu"),
+        )
+        for build, version, approved, action in cases:
+            with (
+                self.subTest(build=build, version=version),
+                self.assertRaises(SessionIssue) as error,
+            ):
+                device.adb.reset_mock()
+                device.adb.side_effect = [b"package:/installed/base.apk", build]
+                install_apks(
+                    "cli", (2, "Test"), ["base.apk"], version=version, allow_update=approved
+                )
+            self.assertEqual(error.exception.action, action)
+            self.assertEqual([c.args[0] for c in device.adb.call_args_list], ["shell", "shell"])
+
+    @patch("guardian_tales.launcher.session.connect_device")
+    def test_failed_updates_keep_the_install_and_surface_the_reason(self, connect):
+        device = connect.return_value
+        older = b"versionName=3.57.0\nversionCode=431"
+        for outcome, message in (
+            (RuntimeError("adb: INSTALL_FAILED_UPDATE_INCOMPATIBLE"), "signature"),
+            (b"Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]", "insufficient storage"),
+            (b"Success", "could not verify"),
+        ):
+            device.adb.reset_mock()
+            device.adb.side_effect = [b"package:/installed/base.apk", older, outcome, older]
+            with (
+                self.subTest(message=message),
+                patch("guardian_tales.content.dump_import.inspect_apks"),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                install_apks("cli", (2, "Test"), ["base.apk"], version="3.58.0", allow_update=True)
+            self.assertEqual(
+                [c.args[0] for c in device.adb.call_args_list if c.args[0] != "shell"], ["install"]
+            )
+
     @patch("guardian_tales.launcher.session.connect_device")
     def test_drive_archive_installs_base_and_split_together(self, connect):
         installed = []

@@ -97,7 +97,20 @@ class Device:
         return info
 
     def adb(self, *args, check=True):
-        return command([self.adb_path, "-s", serial(self.check()), *args], check).stdout
+        argv = [self.adb_path, "-s", serial(self.check()), *args]
+        if args and args[0] in ("install", "install-multiple"):
+            result = subprocess.run(
+                argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=180,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if check and result.returncode:
+                detail = result.stdout.decode(errors="replace").strip()
+                raise RuntimeError(detail or f"ADB install exited with code {result.returncode}")
+            return result.stdout
+        return command(argv, check).stdout
 
     def root(self, value):
         return self.adb("exec-out", "su -c " + shlex.quote(value))

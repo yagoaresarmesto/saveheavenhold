@@ -30,9 +30,11 @@ from guardian_tales.launcher.appearance import (
     Appearance,
 )
 from guardian_tales.launcher.session import (
+    GameUpdateRequired,
     Session,
     SessionIssue,
     find_mumu_cli,
+    imported_apks,
     install_apks,
     instances,
 )
@@ -290,7 +292,7 @@ class Launcher:
         tools = tk.Frame(session_area, bg=BG)
         tools.pack(fill="x", pady=(12, 0))
         self.button(tools, "Refresh MuMu", self.detect, icon="refresh").pack(side="left")
-        self.apk = self.button(tools, "Install APK files", self.apks, icon="install")
+        self.apk = self.button(tools, "Install / update APKs", self.apks, icon="install")
         self.recover = self.button(tools, "Restore MuMu", self.restore, icon="restore")
 
     def build_setup(self):
@@ -674,6 +676,11 @@ class Launcher:
         self.root.after(200, self.poll)
 
     def show_issue(self, issue):
+        if isinstance(issue, GameUpdateRequired):
+            # Reading the installed build confirmed this instance is online.
+            self.offline.discard(self.target.get())
+            self.apks(update=issue)
+            return
         actions = {
             "Refresh MuMu": self.detect,
             "Locate MuMu": self.pick_cli,
@@ -901,21 +908,62 @@ class Launcher:
             self.remember()
             self.detect()
 
-    def apks(self):
+    def apks(self, *, update=None):
         target = self.selection()
-        paths = filedialog.askopenfilenames(
-            title="Select one APKS archive or the base APK and its splits",
-            filetypes=[("Android game packages", ("*.apks", "*.apk"))],
-        )
-        if paths and messagebox.askyesno(
-            "Install game", f"Install the selected game package in {target[1]}?"
-        ):
-            self.task(
-                "Installing game files…",
-                lambda: install_apks(
-                    self.cli, target, paths, version=installed_version(self.session.content)
-                ),
+        if not target:
+            return
+        content = self.session.content
+
+        def find_packages():
+            version = installed_version(content)
+            paths = imported_apks(content) if (content / "installers").is_dir() else ()
+            return version, paths
+
+        def confirm_install(result):
+            version, paths = result
+            name = target[1]
+            if update:
+                title = "Update Guardian Tales and play"
+                prompt = f"Update Guardian Tales on {name} from {update.installed_version} to {version} and then play?"
+            else:
+                title = "Install or update Guardian Tales"
+                prompt = f"Install Guardian Tales {version} on {name}? If an older supported build is installed, it will be updated."
+            source = (
+                "The launcher will use the APKs you imported."
+                if paths
+                else "Select the matching base APK and splits when prompted."
             )
+            if not messagebox.askyesno(
+                title, f"{prompt}\n\n{source} An update keeps your app data.", parent=self.root
+            ):
+                self.play_status.set(
+                    "Game update cancelled." if update else "Installation cancelled."
+                )
+                return
+            if not paths:
+                paths = filedialog.askopenfilenames(
+                    parent=self.root,
+                    title=f"Select the Global {version} APKs for {name}",
+                    filetypes=[("Android game packages", ("*.apks", "*.apk"))],
+                )
+                if not paths:
+                    self.play_status.set("No game files selected.")
+                    return
+
+            def finished(message):
+                if update:
+                    self.start()
+                else:
+                    self.play_status.set(message)
+
+            operation = "Updating" if update else "Installing"
+            self.task(
+                f"{operation} Guardian Tales {version} on {name}…",
+                lambda: install_apks(self.cli, target, paths, version=version, allow_update=True),
+                finished,
+            )
+
+        self.task("Checking the selected game files…", find_packages, confirm_install)
 
     def restore(self):
         target = self.selection()

@@ -2,6 +2,7 @@
 """Guard the device identity, routing boundary and interrupted-session restoration."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,6 +63,32 @@ class AndroidBridgeTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 serial({**info, **changes})
+
+    def test_apk_install_keeps_android_and_adb_diagnostics(self):
+        output = b"Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]\nadb: failed to finalize session"
+        with (
+            patch.object(Device, "info", return_value=self.info()),
+            patch("guardian_tales.runtime.android_bridge.subprocess.run") as run,
+        ):
+            device = Device("synthetic.exe", 4, "Synthetic test")
+            run.return_value = SimpleNamespace(returncode=1, stdout=output)
+            with self.assertRaisesRegex(RuntimeError, "INSTALL_FAILED_UPDATE_INCOMPATIBLE"):
+                device.adb("install-multiple", "-r", "base.apk", "arm64.apk")
+            run.assert_called_once_with(
+                [
+                    device.adb_path,
+                    "-s",
+                    "127.0.0.1:16512",
+                    "install-multiple",
+                    "-r",
+                    "base.apk",
+                    "arm64.apk",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=180,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
 
     def test_root_setting_is_read_from_mumu_configuration_without_enabling_it(self):
         for value in ("true", "false", "unexpected", True):

@@ -37,6 +37,19 @@ class SessionIssue(RuntimeError):
         self.action = "Open log" if self.log else action
 
 
+class GameUpdateRequired(SessionIssue):
+    """The selected APKs can update the installed Global game in place."""
+
+    def __init__(self, installed_version, version):
+        self.installed_version = installed_version
+        self.version = version
+        super().__init__(
+            f"This instance has Guardian Tales {installed_version}. "
+            f"The selected game files require {version} (build {GLOBAL_BUILDS[version]}).",
+            "Update game",
+        )
+
+
 @contextmanager
 def startup_step(description, action="Retry", *, log=None):
     try:
@@ -104,11 +117,15 @@ def check_build(device, version=DEFAULT_VERSION):
         raise SessionIssue(
             "Guardian Tales is missing. Install the game in this instance.", "Install APK files"
         )
-    if not matches_game_build(package, version):
-        raise SessionIssue(
-            f"The selected game files require Global Google Play {version} (build {GLOBAL_BUILDS[version]}). Select a dedicated instance with that build.",
-            "Refresh MuMu",
-        )
+    if matches_game_build(package, version):
+        return
+    for installed, code in GLOBAL_BUILDS.items():
+        if code < GLOBAL_BUILDS[version] and matches_game_build(package, installed):
+            raise GameUpdateRequired(installed, version)
+    raise SessionIssue(
+        f"The selected game files require Global Google Play {version} (build {GLOBAL_BUILDS[version]}). Select a dedicated instance with that build.",
+        "Refresh MuMu",
+    )
 
 
 @contextmanager
@@ -159,21 +176,55 @@ def apk_files(selection):
         yield paths
 
 
-def install_apks(cli, target, files, *, version=DEFAULT_VERSION):
+def _apk_install_error(output):
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in output or "INCONSISTENT_CERTIFICATES" in output:
+        return ValueError(
+            "Android rejected the APK signature. Use APKs signed by the same publisher "
+            "or choose an empty dedicated MuMu instance."
+        )
+    if "INSTALL_FAILED_INSUFFICIENT_STORAGE" in output:
+        return ValueError(
+            "Android has insufficient storage. Free space in this MuMu instance and retry."
+        )
+    return ValueError("Android could not install this APK set: " + output.strip()[-300:])
+
+
+def install_apks(cli, target, files, *, version=DEFAULT_VERSION, allow_update=False):
     from guardian_tales.content.dump_import import inspect_apks
 
     device = connect_device(cli, target)
+    flags = []
     if device.adb("shell", "pm", "path", PACKAGE, check=False).startswith(b"package:"):
-        check_build(device, version)
-        return "The supported game is already installed."
+        try:
+            check_build(device, version)
+        except GameUpdateRequired:
+            if not allow_update:
+                raise
+            flags.append("-r")
+        else:
+            return "The supported game is already installed."
     with apk_files(files) as packages:
         inspect_apks(packages, expected_version=version)
         action = "install-multiple" if len(packages) > 1 else "install"
-        output = device.adb(action, "--pkg", PACKAGE, *packages).decode(errors="replace")
-    if "Success" not in output:
-        raise ValueError("MuMu could not install this APK set: " + output[-200:])
-    check_build(device, version)
-    return "Game installed and verified."
+        try:
+            output = device.adb(action, *flags, "--pkg", PACKAGE, *packages).decode(
+                errors="replace"
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(
+                "Android is taking longer than expected. Wait a moment, then try Play again."
+            ) from error
+        except RuntimeError as error:
+            raise _apk_install_error(str(error)) from error
+        if "Success" not in output.splitlines():
+            raise _apk_install_error(output)
+    try:
+        check_build(device, version)
+    except SessionIssue as error:
+        raise ValueError(
+            f"Android reported success, but the launcher could not verify Guardian Tales {version}. Check the installed version in MuMu."
+        ) from error
+    return "Game updated and verified." if flags else "Game installed and verified."
 
 
 def imported_apks(content):
