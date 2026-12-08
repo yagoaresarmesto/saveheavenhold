@@ -115,6 +115,17 @@ class StoryInteractionTests(unittest.TestCase):
             r["Amount"] for r in self.account.profile()["User"]["Assets"] if r["Id"] == spec
         )
 
+    def test_imported_story_rankings_can_open_from_map_without_an_active_stage(self):
+        db = self.account.db
+        with db:
+            db.execute("DELETE FROM campaign_session")
+            db.execute("INSERT INTO imported_account VALUES(1, 'source', 'date', '{}', '{}')")
+        before = db.total_changes
+        self.assertEqual(self.call(api.RANKINGS, {"StageId": self.stage}), {"Rankings": []})
+        with self.assertRaises(PacketError):
+            self.call(api.RANKINGS, {"StageId": self.stage + 1})
+        self.assertEqual(db.total_changes, before)
+
     def test_ad_radar_uses_existing_stage_unlock_without_charging_gems(self):
         before = self.balance(70003)
         result = self.call(ads.RADAR, {"stageId": self.stage})

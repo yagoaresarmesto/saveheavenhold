@@ -2,12 +2,45 @@
 """Catalog Festival shop exclusions and atomic asset/stackable/misc redemptions."""
 
 import json
+from functools import lru_cache
 
+from guardian_tales.content.dump_catalogs import festival_shop_catalog
 from guardian_tales.inventory.items import inventory_item
+from guardian_tales.modes.guild.raid_static import source_tables
+from guardian_tales.rewards.passes import FIRST_FESTIVAL_SEASON
 
 
-def load_shop_catalog(references):
-    value = references.json("festival_shop_catalog.json")
+@lru_cache(maxsize=2)
+def stock_shop_catalog(path, modified, size, season_id):
+    tables = source_tables(path.read_bytes())
+    try:
+        festival = json.loads(tables["festivalpass"][1])
+        seasons = [row for row in festival["Seasons"] if row["Id"] == season_id]
+        if len(seasons) != 1:
+            raise ValueError("Missing or ambiguous saved Festival season in the installed build")
+        items = {row["Id"]: row for row in json.loads(tables["items"][1])}
+        return validate_catalog(festival_shop_catalog(festival, seasons[0], items))
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Invalid stock Festival shop catalog") from exc
+
+
+def load_shop_catalog(references, season_id):
+    if type(season_id) is not int or not 0 <= season_id <= 0x7FFFFFFF:
+        raise ValueError("Invalid saved Festival season")
+    if (references.directory / "festival_shop_catalog.json").is_file():
+        catalog = validate_catalog(references.json("festival_shop_catalog.json"))
+        if season_id in (0, catalog["season_id"]):
+            return catalog
+    path = references.directory / "static_data_get.bin"
+    if not path.is_file():
+        raise ValueError("No matching Festival shop catalog or stock tables for the saved season")
+    stat = path.stat()
+    return stock_shop_catalog(
+        path, stat.st_mtime_ns, stat.st_size, season_id or FIRST_FESTIVAL_SEASON
+    )
+
+
+def validate_catalog(value):
     if (
         not isinstance(value, dict)
         or set(value) != {"season_id", "items"}
@@ -53,13 +86,12 @@ def load_shop_catalog(references):
     return value
 
 
-def shop_profile(account, catalog):
+def shop_profile(account):
     profile = account.profile()
     festival = profile["UserFestivalPass"]
+    catalog = load_shop_catalog(account.references, festival["SeasonId"])
     if (
-        type(festival["SeasonId"]) is not int
-        or festival["SeasonId"] not in (0, catalog["season_id"])
-        or type(festival["Point"]) is not int
+        type(festival["Point"]) is not int
         or not 0 <= festival["Point"] <= 0x7FFFFFFF
         or type(festival["Experience"]) is not int
         or not 0 <= festival["Experience"] <= 0x7FFFFFFF
@@ -93,7 +125,7 @@ def shop_profile(account, catalog):
         for item in inventory
     ):
         raise ValueError("Invalid saved persistent-item inventory")
-    return profile
+    return profile, catalog
 
 
 def excluded_items(profile, catalog):
@@ -114,8 +146,8 @@ def excluded_items(profile, catalog):
 def check_not_redeemable(account, request):
     if request is not None and request != {} or account.needs_prologue():
         raise ValueError("Festival shop availability accepts no parameters after the prologue")
-    catalog = load_shop_catalog(account.references)
-    return {"NotRedeemable": excluded_items(shop_profile(account, catalog), catalog)}
+    profile, catalog = shop_profile(account)
+    return {"NotRedeemable": excluded_items(profile, catalog)}
 
 
 def redemption_response(profile, rewards):
@@ -147,8 +179,7 @@ def redeem_points(account, request, operation_id):
         if saved[0] != encoded:
             raise ValueError("Festival request identity was already used for another redemption")
         return redemption_response(account.profile(), json.loads(saved[1]))
-    catalog = load_shop_catalog(account.references)
-    profile = shop_profile(account, catalog)
+    profile, catalog = shop_profile(account)
     user, festival = profile["User"], profile["UserFestivalPass"]
     key = str(request["shopItemId"])
     if festival["SeasonId"] != catalog["season_id"] or key not in catalog["items"]:

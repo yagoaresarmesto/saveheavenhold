@@ -26,6 +26,7 @@ from guardian_tales.campaigns.campaign import (
     encode_stage_progress,
     initial_stage_progresses,
 )
+from guardian_tales.campaigns.campaign_complete import campaign_test_enabled
 from guardian_tales.campaigns.completion import complete_catalog_stage, completion_custom
 from guardian_tales.campaigns.discovery import discover_substage
 from guardian_tales.campaigns.monsters import record_defeated_monsters
@@ -159,6 +160,7 @@ from guardian_tales.rewards.beginner import claim_beginner
 from guardian_tales.rewards.challenges import claim_challenges
 from guardian_tales.rewards.challenges import create_tables as create_challenge_tables
 from guardian_tales.rewards.festival_shop import check_not_redeemable, redeem_points
+from guardian_tales.rewards.guardian_pass import pass_view as guardian_pass_view
 from guardian_tales.rewards.hero_knowledge import claim_hero_knowledge
 from guardian_tales.rewards.imported_hero_knowledge import claim as claim_imported_hero_knowledge
 from guardian_tales.rewards.imported_hero_knowledge import (
@@ -677,6 +679,38 @@ class AccountStore:
         ):
             stores.setdefault(category, {})[key] = json.loads(value)
         return encode_stage_progress(stores, story_interactions.stone_count(self.db, stage_id))
+
+    def chapter_progresses(self, request):
+        if not isinstance(request, dict) or type(request.get("ChapterCode")) is not int:
+            raise ValueError("Malformed chapter progress request")
+        chapter = request["ChapterCode"]
+        progress = self.profile()["UserProgress"]
+        chapters, _, _ = load_native_story(self.references)
+        if chapter in chapters:
+            keys = chapters[chapter]
+            result = {"UserProgress": progress}
+        else:
+            result = initial_stage_progresses(request)
+            catalog = load_story_catalog(self.references)
+            keys = dict.fromkeys(
+                [*result["StageProgresses"], *progress["StageStates"], *(catalog or {})]
+            )
+            if catalog is not None:
+                result["UserProgress"] = progress
+
+        # Campaign test mode initializes the editable local stores from the import.
+        # A regular imported save retains its original bytes, including explicit nulls.
+        saved = {}
+        if not campaign_test_enabled(self.db):
+            row = self.db.execute(
+                "SELECT stage_progresses FROM imported_account WHERE id=1"
+            ).fetchone()
+            if row:
+                saved = json.loads(row[0])
+        result["StageProgresses"] = {
+            key: saved[key] if key in saved else self.stage_progress(int(key)) for key in keys
+        }
+        return result
 
     def pick_stage_coins(self, request):
         """Collect known stage currencies atomically, once per kind and tilemap key."""
@@ -1417,15 +1451,16 @@ class AccountStore:
             return select_summon_weapons(self, request)
         if route == "/auth/fetch-account":
             profile = enroll_scheduled_events(self, self.profile())
+            profile["UserGuardianPass"] = guardian_pass_view(self, profile["UserGuardianPass"])
             return attendance.calendar_profile(self, profile)
         if route == "/mission/get-user-mission":
             return {"UserMission": self.profile()["UserMission"]}
         if route == "/guardian-pass/enter":
             if request is not None and request != {}:
                 raise ValueError("Guardian Pass entry accepts no parameters")
-            # The scene callbacks refresh from the global saved pass record.
-            # Entry alone does not initialize a season or grant pass rewards.
-            return {"UserGuardianPass": self.profile()["UserGuardianPass"]}
+            return {
+                "UserGuardianPass": guardian_pass_view(self, self.profile()["UserGuardianPass"])
+            }
         if route == "/festival-pass/enter":
             if request is not None and request != {}:
                 raise ValueError("Festival Pass entry accepts no parameters")
@@ -1438,30 +1473,7 @@ class AccountStore:
         if route == "/user/exchange-summon-pickup-ticket":
             return check_pickup_exchange(self, request)
         if route == "/stage/get-stage-progresses":
-            if not isinstance(request, dict) or type(request.get("ChapterCode")) is not int:
-                raise ValueError("Malformed chapter progress request")
-            progress = self.profile()["UserProgress"]
-            chapter = request["ChapterCode"]
-            chapters, _, _ = load_native_story(self.references)
-            if chapter in chapters:
-                return {
-                    "StageProgresses": {
-                        key: self.stage_progress(int(key)) for key in chapters[chapter]
-                    },
-                    "UserProgress": progress,
-                }
-            result = initial_stage_progresses(request)
-            for key in progress["StageStates"]:
-                result["StageProgresses"].setdefault(key, "")
-            catalog = load_story_catalog(self.references)
-            if catalog is not None:
-                for key in catalog:
-                    result["StageProgresses"].setdefault(key, "")
-            for key in result["StageProgresses"]:
-                result["StageProgresses"][key] = self.stage_progress(int(key))
-            if catalog is not None:
-                result["UserProgress"] = progress
-            return result
+            return self.chapter_progresses(request)
         if route == "/guild/list-item-request":
             return {"Requests": []}
         if route == "/chat/guild-history/v2":

@@ -133,6 +133,37 @@ class NativeStoryTests(unittest.TestCase):
             parse_packet(encode_packet(self.session.handle(request(route, body))))
         )
 
+    def test_imported_chapter_map_reads_current_chapter_and_preserved_detail_on_reconnect(self):
+        stored = {"100220001": "AgAA", "110220001": None, "100210001": "AgAB"}
+        self.db.execute(
+            "INSERT INTO imported_account VALUES(1, 'source', 'date', '{}', ?)",
+            (json.dumps(stored),),
+        )
+        self.db.commit()
+        profile = self.account.profile()
+        before = self.db.total_changes
+        route = "/stage/get-stage-progresses"
+        for _ in range(2):
+            self.session = BootstrapSession(self.session.store)
+            self.session.signed_in = True
+            result = self.call(route, {"ChapterCode": 10022})
+            self.assertEqual(result["StageProgresses"], {"100220001": "AgAA", "110220001": None})
+            self.assertEqual(result["UserProgress"], profile["UserProgress"])
+            self.assertEqual(
+                self.call(route, {"ChapterCode": 10021})["StageProgresses"], {"100210001": "AgAB"}
+            )
+            with self.assertRaises(PacketError):
+                self.call("/stage/start-stage", {"StageId": 100220001})
+        self.assertEqual(self.db.total_changes, before)
+
+        # A save switched into campaign test mode uses the editable progress stores.
+        self.db.execute("CREATE TABLE campaign_test_state (id INTEGER PRIMARY KEY)")
+        self.db.execute("INSERT INTO campaign_test_state VALUES(1)")
+        self.assertEqual(
+            self.call(route, {"ChapterCode": 10022})["StageProgresses"],
+            {"100220001": "", "110220001": ""},
+        )
+
     def test_story_quest_unlocks_later_world_and_map_progress_is_scoped(self):
         stages = self.call("/stage/get-stage-progresses", {"ChapterCode": 10022})["StageProgresses"]
         self.assertEqual(stages, {"100220001": "", "110220001": ""})

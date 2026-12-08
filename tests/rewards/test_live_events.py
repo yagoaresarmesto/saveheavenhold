@@ -223,6 +223,7 @@ class LiveEventTests(unittest.TestCase):
                 self.session.handle(request(route))
         for route, section in (
             ("/guardian-pass/enter", "UserGuardianPass"),
+            ("/worldclearpass/enter", "UserWorldClearPass"),
             ("/festival-pass/enter", "UserFestivalPass"),
         ):
             value = read_json_body(parse_packet(encode_packet(self.session.handle(request(route)))))

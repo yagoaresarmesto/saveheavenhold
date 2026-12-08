@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from guardian_tales.modes.guild.raid_static import compress, digest
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import PacketError, parse_packet
 from guardian_tales.runtime.protocol import Packet, encode_packet
@@ -57,6 +58,43 @@ class FestivalShopTests(unittest.TestCase):
             self.assertEqual(self.check(body), {"NotRedeemable": []})
         self.assertEqual(self.account.profile(), self.profile)
         self.assertEqual(self.db.total_changes, changes)
+
+    def test_build_update_recovers_the_saved_shop_set_for_availability_and_purchases(self):
+        profile = self.account.profile()
+        profile["UserFestivalPass"].update(SeasonId=89, Purchase={"12": 1})
+        self.save(profile)
+        shop = {
+            "Id": 12,
+            "SetId": 3,
+            "ExchangeLimitCount": 2,
+            "Price": 1,
+            "Rewards": [{"ItemId": 70001, "Amount": 7}],
+        }
+        tables = {
+            "festivalpass": {
+                "Seasons": [{"Id": 89, "ShopSet": 3}, {"Id": 91, "ShopSet": 4}],
+                "Shop": [shop, {**shop, "SetId": 4, "Price": 9}],
+            },
+            "items": [{"Id": 70001, "Type": "goods"}],
+        }
+        records = []
+        for name, value in tables.items():
+            content = json.dumps(value)
+            records.append(f"{name}\n{content}\n1\n{digest(content.encode())}\n")
+        (self.references / "static_data_get.bin").write_bytes(compress("".join(records).encode()))
+
+        changes = self.db.total_changes
+        self.assertEqual(self.check(), {"NotRedeemable": []})
+        self.assertEqual(self.db.total_changes, changes)
+        request = {"shopItemId": 12, "amount": 1}
+        result = self.account.redeem_festival_points(request, "same-purchase")
+        self.assertEqual(result["UserFestivalPass"]["Point"], 3)
+        self.assertEqual(result["AddedItems"], [{"Id": 0, "ItemId": 70001, "Amount": 7}])
+        self.assertEqual(result["UserFestivalPass"]["SeasonId"], 89)
+        self.assertEqual(self.catalog_file.read_bytes(), FIXTURE.read_bytes())
+        self.catalog_file.unlink()
+        self.assertEqual(self.account.redeem_festival_points(request, "same-purchase"), result)
+        self.assertEqual(self.check(), {"NotRedeemable": [12]})
 
     def test_exhausted_limits_and_owned_persistent_rewards_are_excluded(self):
         p = self.account.profile()

@@ -388,31 +388,52 @@ def build_catalogs(tables, directory, *, version=DEFAULT_VERSION):
     _settlement_missions(tables, write)
 
 
+def _catalog_reward(row, spec):
+    kind = spec.get("Type")
+    if kind == "goods":
+        storage = "asset"
+    elif kind in {"weapon", "shield", "accessory"}:
+        storage = "unsupported"
+    elif kind in {
+        "costume",
+        "supercostume",
+        "card",
+        "artifact",
+        "character",
+        "relic",
+        "merch",
+    } or spec.get("UseIndividualSlot"):
+        storage = "misc"
+    else:
+        storage = "stackable"
+    return {"item_id": row["ItemId"], "amount": row["Amount"], "storage": storage}
+
+
+def festival_shop_catalog(festival, season, items):
+    offers = {}
+    for row in festival["Shop"]:
+        if row["SetId"] != season["ShopSet"]:
+            continue
+        rewards = [_catalog_reward(r, items[r["ItemId"]]) for r in row["Rewards"]]
+        key = str(row["Id"])
+        if key in offers:
+            raise ValueError("Duplicate item in Festival shop set")
+        offers[key] = {
+            "limit": row["ExchangeLimitCount"],
+            "owned_misc_ids": [r["item_id"] for r in rewards if r["storage"] == "misc"],
+            "price": row["Price"],
+            "rewards": rewards,
+        }
+    return {"season_id": season["Id"], "items": offers}
+
+
 def _settlement_missions(tables, write):
     from guardian_tales.rewards.challenge_progress import CONDITIONS
 
     items = {r["Id"]: r for r in tables["items"]}
 
     def reward(row):
-        spec = items.get(row["ItemId"], {})
-        kind = spec.get("Type")
-        if kind == "goods":
-            storage = "asset"
-        elif kind in {"weapon", "shield", "accessory"}:
-            storage = "unsupported"
-        elif kind in {
-            "costume",
-            "supercostume",
-            "card",
-            "artifact",
-            "character",
-            "relic",
-            "merch",
-        } or spec.get("UseIndividualSlot"):
-            storage = "misc"
-        else:
-            storage = "stackable"
-        return {"item_id": row["ItemId"], "amount": row["Amount"], "storage": storage}
+        return _catalog_reward(row, items.get(row["ItemId"], {}))
 
     missions = tables.get("missions", {})
     groups = {}
@@ -469,24 +490,7 @@ def _settlement_missions(tables, write):
     festival = tables.get("festivalpass", {})
     if festival.get("Seasons"):
         current = max(festival["Seasons"], key=lambda r: r["Id"])
-        write(
-            "festival_shop",
-            {
-                "season_id": current["Id"],
-                "items": {
-                    str(r["Id"]): {
-                        "limit": r["ExchangeLimitCount"],
-                        "owned_misc_ids": [
-                            x["ItemId"] for x in r["Rewards"] if reward(x)["storage"] == "misc"
-                        ],
-                        "price": r["Price"],
-                        "rewards": [reward(x) for x in r["Rewards"]],
-                    }
-                    for r in festival.get("Shop", [])
-                    if r["SetId"] == current["ShopSet"]
-                },
-            },
-        )
+        write("festival_shop", festival_shop_catalog(festival, current, items))
     village = tables.get("lobbyvillage", {})
     buildings = {}
     for row in village.get("LobbyBuildings", []):

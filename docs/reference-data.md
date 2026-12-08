@@ -1873,6 +1873,14 @@ grant gameplay rewards. The test fixture is a synthetic subset.
 
 ## Main story and completed campaign testing
 
+On ordinary imported saves, Adventure and standalone story maps read the
+requested chapter's stage progress directly from the imported snapshot.
+Existing progress bytes and explicit nulls are preserved across reconnects.
+Hell rankings and World Clear Pass entry also accept ordinary imported saves.
+Backend packet checks covered all 82 chapter maps on both Global 3.57 and 3.58
+with fresh and imported saves. These checks cover menu responses. They do
+not verify rendering in the Android app.
+
 Use the commands below from the project folder with the matching 3.57.0
 client data installed. The default database is `local/state/server.sqlite3`.
 
@@ -2558,6 +2566,15 @@ Signed backend checks covered all three monthly groups and both guild groups
 on a copied imported save, including every reward, daily limits and rollover.
 The reward popups still need an Android check.
 
+## Guardian Pass after a client update
+
+For an uninitialized pass, account fetch and pass entry show the Guardian Pass
+season whose Global dates cover the current time. A successful claim persists
+that season. Existing accounts keep their saved season, XP, entitlements and
+claims. On the first day of Global 3.58 season 60, backend requests against
+the installed stock tables awarded 30 reserve stamina for the first free claim.
+Retrying after reconnecting left the balance unchanged.
+
 ## Festival Pass mission claims
 
 The missions tab sends `/festival-pass/claim-missions` with a `missionIds`
@@ -2590,8 +2607,14 @@ policy** excludes items whose saved purchase count reaches their configured
 limit or whose configured persistent reward is
 already present in `User.ItemMiscs`. Point affordability is a separate UI/payment
 check. This query changes no profile, points, inventory or receipts. A completely
-empty season-zero state can use the catalog for this read without initialization;
-other season mismatches or unknown history fail rather than silently resetting.
+empty season-zero state can use the catalog for this read without initialization.
+After a game update, the generated shop may describe a later season than the
+one in the save. Availability and redemption then select the saved season's
+`ShopSet` from the installed client's `festivalpass` table. They also work
+from stock tables when the generated catalog is missing. A matching custom
+catalog still takes precedence. The lookup preserves points, purchase history
+and the catalog file. An unknown season or an unknown purchase ID still fails
+validation.
 
 The prepared season-41 catalog contains shop set 2's 42 items. Ownership rules
 cover its 22 costumes, one portrait frame and two blueprints. Complete official server exclusion

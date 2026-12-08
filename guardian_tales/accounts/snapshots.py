@@ -128,6 +128,8 @@ IMPORTED_MUTATIONS = frozenset(
 ACCOUNT_READS = frozenset(
     (
         "/auth/fetch-account",
+        "/stage/get-stage-progresses",
+        "/stage/get-rankings",
         "/user/get-user-profile-card",
         "/colosseum/enter",
         "/colosseum/get-opponents",
@@ -191,6 +193,7 @@ ACCOUNT_READS = frozenset(
         "/mission/get-user-mission",
         "/ad/init-inbox",
         "/guardian-pass/enter",
+        "/worldclearpass/enter",
         "/festival-pass/enter",
         "/festival-pass/check-not-redeemable",
         "/live-event/enter",

@@ -34,12 +34,8 @@ class GuardianPassProgressTests(VillageFixture, unittest.TestCase):
                 for n in range(1, 5)
             ],
         }
-        tables = {"pass2": season, "items": [{"Id": 320002, "Type": "selectionbox"}]}
-        parts = []
-        for name, value in tables.items():
-            content = json.dumps(value)
-            parts.append(f"{name}\n{content}\n1\n{digest(content.encode())}\n")
-        (self.references / "static_data_get.bin").write_bytes(compress("".join(parts).encode()))
+        self.tables = {"pass2": season, "items": [{"Id": 320002, "Type": "selectionbox"}]}
+        self.write_tables()
         profile = self.store.account.profile()
         profile["UserGuardianPass"].update(
             SeasonId=58,
@@ -50,6 +46,68 @@ class GuardianPassProgressTests(VillageFixture, unittest.TestCase):
         )
         self.asset(profile, 70003).update(Amount=1000, Spent=0)
         self.save_profile(profile)
+
+    def write_tables(self):
+        parts = []
+        for name, value in self.tables.items():
+            content = json.dumps(value)
+            parts.append(f"{name}\n{content}\n1\n{digest(content.encode())}\n")
+        (self.references / "static_data_get.bin").write_bytes(compress("".join(parts).encode()))
+
+    def test_calendar_selects_global_season_only_for_uninitialized_pass(self):
+        catalog = self.tables["pass2"]
+        catalog["Seasons"][0]["SeasonDateId"] = 101
+        catalog["Seasons"].extend(
+            dict(Id=ident, SeasonDateId=date_id, MaxLevel=3)
+            for ident, date_id in ((60, 102), (61, 103))
+        )
+        self.tables["seasondate"] = {
+            "EventPeriod": [
+                {
+                    "Id": 101,
+                    "From": {"KakaoGlobal": "2000-01-01"},
+                    "To": {"KakaoGlobal": "2001-01-01"},
+                },
+                {
+                    "Id": 102,
+                    "From": {"KakaoGlobal": "2002-01-01"},
+                    "To": {"KakaoGlobal": "2099-12-31"},
+                },
+                {
+                    "Id": 103,
+                    "From": {"KakaoGlobal": None, "Kong": "2003-01-01"},
+                    "To": {"KakaoGlobal": None, "Kong": "2099-12-31"},
+                },
+            ]
+        }
+        catalog["Rewards"].append(
+            dict(catalog["Rewards"][0], SeasonId=60, FreeRewards=[{"ItemId": 70001, "Amount": 37}])
+        )
+        self.write_tables()
+        profile = self.store.account.profile()
+        self.assertEqual(
+            self.call(None, "/guardian-pass/enter")["UserGuardianPass"], profile["UserGuardianPass"]
+        )
+        profile["UserGuardianPass"].update(SeasonId=0, Experience=0, PassType=0, Missions={})
+        self.save_profile(profile)
+        expected = dict(profile["UserGuardianPass"], SeasonId=60)
+        self.assertEqual(self.call({}, "/guardian-pass/enter")["UserGuardianPass"], expected)
+        self.assertEqual(self.call({}, "/auth/fetch-account")["UserGuardianPass"], expected)
+        self.assertEqual(
+            self.store.account.profile()["UserGuardianPass"], profile["UserGuardianPass"]
+        )
+        claim = self.call({}, CLAIM, 55)
+        self.assertEqual(claim["UserGuardianPass"]["SeasonId"], 60)
+        self.assertEqual([(r["ItemId"], r["Amount"]) for r in claim["AddedItems"]], [(70001, 37)])
+        self.open_session(reconnect=True)
+        self.assertEqual(self.call({}, CLAIM, 55), claim)
+        self.assertEqual(
+            self.call(None, "/guardian-pass/enter")["UserGuardianPass"], claim["UserGuardianPass"]
+        )
+        self.assertEqual(
+            self.asset(self.store.account.profile(), 70001)["Amount"],
+            self.asset(profile, 70001)["Amount"] + 37,
+        )
 
     def test_native_mission_skip_and_owned_tracks_survive_retries(self):
         before = self.store.account.profile()

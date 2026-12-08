@@ -8,7 +8,9 @@ from functools import lru_cache
 
 from guardian_tales.campaigns.story_loot import grant_item
 from guardian_tales.campaigns.story_quests import save_profile
+from guardian_tales.modes.guild.punchking_season import timestamp
 from guardian_tales.modes.guild.raid_static import source_tables
+from guardian_tales.modes.solo_dungeons import region
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 from guardian_tales.summons.summon_payment import spend_gems
 
@@ -21,6 +23,34 @@ SKIP = "/guardian-pass/skip-level"
 CLAIM = "/guardian-pass/claim-all"
 ROUTES = (MISSIONS, SKIP, CLAIM)
 TRACKS = ("Free", "Gold", "Platinum")
+
+
+@lru_cache(maxsize=2)
+def season_windows(path, modified, size):
+    tables = source_tables(path.read_bytes())
+    if "pass2" not in tables or "seasondate" not in tables:
+        return ()
+    periods = {r["Id"]: r for r in json.loads(tables["seasondate"][1])["EventPeriod"]}
+    windows = []
+    for row in json.loads(tables["pass2"][1])["Seasons"]:
+        dates = periods.get(row.get("SeasonDateId"))
+        if dates and region(dates.get("From")) and region(dates.get("To")):
+            windows.append((timestamp(dates, "From"), timestamp(dates, "To"), row["Id"]))
+    return tuple(sorted(windows, reverse=True))
+
+
+def pass_view(account, progress):
+    """Offer the active Global season until the first action pins it in the save."""
+    if progress["SeasonId"] or account.needs_prologue():
+        return progress
+    path = account.references.directory / "static_data_get.bin"
+    if path.is_file():
+        stat = path.stat()
+        now = datetime.now(timezone.utc)
+        for start, end, season in season_windows(path, stat.st_mtime_ns, stat.st_size):
+            if start <= now <= end:
+                return dict(progress, SeasonId=season)
+    return progress
 
 
 @lru_cache(maxsize=2)
@@ -162,7 +192,7 @@ def handle(account, route, body, operation_id=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         profile = account.profile()
-        progress = profile["UserGuardianPass"]
+        progress = profile["UserGuardianPass"] = pass_view(account, profile["UserGuardianPass"])
         season = progress["SeasonId"] or FIRST_PASS_SEASON
         rules = catalog(source, season)
         request = json.dumps([season, route, body], sort_keys=True)
