@@ -22,7 +22,7 @@ from guardian_tales.runtime.state_lock import StateLock
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
 class LauncherViewTests(unittest.TestCase):
-    def test_game_folder_picker_passes_both_inputs_to_the_importer(self):
+    def test_game_file_pickers_install_or_replace_the_selected_content(self):
         import tkinter as tk
 
         from guardian_tales.launcher.ui import Launcher
@@ -33,22 +33,49 @@ class LauncherViewTests(unittest.TestCase):
             try:
                 ui = Launcher(root, Path(temp))
                 self.assertEqual(ui.dump_button.winfo_manager(), "pack")
+                self.assertFalse(ui.change_button.winfo_manager())
                 with (
                     patch("guardian_tales.launcher.ui.filedialog.askdirectory", return_value=temp),
                     patch(
                         "guardian_tales.launcher.ui.filedialog.askopenfilenames",
                         return_value=("base.apk", "split.apk"),
                     ),
+                    patch(
+                        "guardian_tales.launcher.ui.filedialog.askopenfilename",
+                        return_value="content-manifest.json",
+                    ),
                     patch.object(ui, "task") as task,
-                    patch("guardian_tales.launcher.ui.install_dump") as install,
+                    patch("guardian_tales.launcher.ui.install_dump") as dump,
+                    patch("guardian_tales.launcher.ui.install_content") as pack,
                 ):
-                    ui.pick_dump()
+                    menu = ui.change_button.nametowidget(str(ui.change_button["menu"]))
+                    for replace in (False, True):
+                        if replace:
+                            ui.session.content.mkdir(parents=True)
+                            with patch(
+                                "guardian_tales.launcher.ui.content_status",
+                                return_value="installed",
+                            ):
+                                ui.render()
+                            self.assertEqual(ui.change_button.winfo_manager(), "pack")
+                            menu.invoke(0)
+                        else:
+                            ui.dump_button.invoke()
+                        task.call_args.args[1]()
+                        dump.assert_called_with(
+                            temp,
+                            ("base.apk", "split.apk"),
+                            ui.session.content,
+                            progress=ui.report_progress,
+                            replace=replace,
+                        )
+                    menu.invoke(1)
                     task.call_args.args[1]()
-                    install.assert_called_once_with(
-                        temp,
-                        ("base.apk", "split.apk"),
+                    pack.assert_called_once_with(
+                        "content-manifest.json",
                         ui.session.content,
                         progress=ui.report_progress,
+                        replace=True,
                     )
             finally:
                 for event in root.tk.splitlist(root.tk.call("after", "info")):
@@ -107,8 +134,14 @@ class LauncherViewTests(unittest.TestCase):
                 ui.render()
                 self.assertEqual(ui.tabs.select(), str(ui.setup_page))
                 self.assertEqual(ui.verify_button.winfo_manager(), "pack")
+                self.assertEqual(ui.change_button.winfo_manager(), "pack")
+                self.assertFalse(ui.change_button.instate(["disabled"]))
                 self.assertFalse(ui.drive_button.winfo_manager())
 
+                ui.busy = True
+                ui.render()
+                self.assertTrue(ui.change_button.instate(["disabled"]))
+                ui.busy = False
                 ui.tabs.select(ui.play_page)
                 ui.session.workers = {"game": Mock()}
                 ui.session.panel_port = 17658
@@ -118,6 +151,7 @@ class LauncherViewTests(unittest.TestCase):
                 self.assertTrue(ui.selector.instate(["disabled"]))
                 self.assertFalse(ui.stop_button.instate(["disabled"]))
                 self.assertTrue(ui.export_button.instate(["disabled"]))
+                self.assertTrue(ui.change_button.instate(["disabled"]))
             finally:
                 for event in root.tk.splitlist(root.tk.call("after", "info")):
                     root.after_cancel(event)

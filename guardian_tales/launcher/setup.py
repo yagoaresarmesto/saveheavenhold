@@ -9,19 +9,22 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
-from contextlib import closing
+from contextlib import closing, nullcontext
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from guardian_tales.content.content_pack import import_pack, load_manifest, safe_name
+from guardian_tales.runtime.service_control import active_services
 from guardian_tales.runtime.state_lock import StateLock
 
 DATABASES = ("server.sqlite3", "andras-myth-trial.sqlite3")
 ACCOUNT_CHECK = "Checking account integrity"
 
 
-def _preflight(manifest, stage, save):
+def _preflight(manifest, stage, save, info=None):
     parent = stage.parent
-    info = load_manifest(manifest)
+    if info is None:
+        info = load_manifest(manifest)
     missing = []
     for part in info["parts"]:
         name = safe_name(part["name"])
@@ -94,32 +97,153 @@ def content_pending(destination):
     return (_staging(destination) / "verified").is_file()
 
 
-def _finish_content(destination, stage, progress):
-    if progress:
-        progress("Finishing installation", 0, 0)
-    save = json.loads((stage / "launcher-import.json").read_text(encoding="utf-8"))["save"]
-    prepared = stage / "content"
+def _check_destination(destination):
+    if destination.resolve() != destination.parent.resolve() / destination.name:
+        raise ValueError("The installed content directory points outside this profile.")
+    if not content_status(destination):
+        raise ValueError("Select an existing launcher game installation to change its files.")
+
+
+def _check_sources(destination, *sources):
+    current, stage = destination.resolve(), _staging(destination)
+    for source in sources:
+        path = Path(source).resolve()
+        if path.is_relative_to(current) or path.is_relative_to(stage.resolve()):
+            raise ValueError("Choose source game files outside the installed and staging folders.")
+
+
+def _check_services(destination):
+    database = destination.parent / "state/server.sqlite3"
+    if any(
+        active_services(kind, scope)
+        for kind, scope in (("cdn", destination), ("game", database), ("inventory", database))
+    ):
+        raise ValueError("Stop the profile's running services before changing game files.")
+
+
+# The panels also store mode settings beside the imported reference tables. Some
+# refer to a complete prepared static body, valid only for the original game data.
+_MODE_FILES = (
+    "*.enabled",
+    "guild_*_selection.json",
+    "guild_*_static_*.bin",
+    "kamazone_selection.json",
+    "kamazone_practice.json",
+    "kamazone_run.json",
+    "kamazone_old_run_*.json",
+    "kamazone_season_run_*.json",
+    "kamazone_benefits_*.json",
+    "orbital_enemy_level.json",
+    "expedition_levels.json",
+    "tetis_map_trial.json",
+    "andras_myth_trial.json",
+    "andras-trial-strings-*.key",
+    "colosseum_practice.json",
+    "lobby_notice.json",
+    "lobby_notice_snapshots.json",
+    "lobby_shop_sales.json",
+)
+
+
+def _mode_files(directory, managed=()):
+    return [
+        p
+        for p in directory.iterdir()
+        if p.name not in managed
+        and p.is_file()
+        and not p.is_symlink()
+        and any(fnmatchcase(p.name, pattern) for pattern in _MODE_FILES)
+    ]
+
+
+def _preserve_mode_files(current, prepared):
+    old, new = current / "reference", prepared / "reference"
+    if old.resolve() != current.resolve() / "reference":
+        raise ValueError("The current reference folder points outside this installation.")
+    old_archive, archive = current / "mode-settings-backups", prepared / "mode-settings-backups"
+    old_manifest = json.loads((current / "content-manifest.json").read_text(encoding="utf-8"))
+    new_manifest = json.loads((prepared / "content-manifest.json").read_text(encoding="utf-8"))
+    old_files = _mode_files(old, old_manifest["references"])
+    managed = new_manifest["references"]
+    # A failed switch can leave a partly copied overlay in the verified staging folder.
+    for file in _mode_files(new, managed):
+        file.unlink()
+    if archive.exists():
+        shutil.rmtree(archive)
+    if not old_files and not old_archive.is_dir():
+        return
+    with (old / "static_data_get.bin").open("rb") as stream:
+        old_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    with (new / "static_data_get.bin").open("rb") as stream:
+        new_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    sources = []
+    if old_archive.is_dir() and old_archive.resolve() == current.resolve() / old_archive.name:
+        for folder in old_archive.iterdir():
+            if (
+                re.fullmatch(r"[a-f0-9]{64}", folder.name)
+                and folder.is_dir()
+                and folder.resolve() == old_archive.resolve() / folder.name
+            ):
+                sources.append((folder.name, _mode_files(folder)))
+    sources.append((old_digest, old_files))
+    for digest, files in sources:
+        for file in files:
+            target = new if digest == new_digest and file.name not in managed else archive / digest
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, target / file.name)
+
+
+def _activate_content(destination, stage, replace):
+    prepared, previous = stage / "content", stage / "previous-content"
     if prepared.exists():
-        if destination.exists():
+        if not content_status(prepared):
+            raise ValueError("The staged content report is missing.")
+        if replace:
+            # A process killed between the two renames leaves the old pack here.
+            if previous.exists() and not destination.exists():
+                previous.rename(destination)
+            _check_destination(destination)
+            if previous.exists():
+                raise ValueError("The previous installation is still in the import folder.")
+            _preserve_mode_files(destination, prepared)
+            destination.rename(previous)
+        elif destination.exists():
             raise ValueError(
                 "There is already content at the destination. The staged pack was kept."
             )
-        if not content_status(prepared):
-            raise ValueError("The staged content report is missing.")
         try:
             prepared.rename(destination)
-        except OSError as error:
-            raise OSError(
-                f"The pack is verified, but could not be moved to {destination}. Close anything using that folder, then choose Retry installation in Setup. {error}"
-            ) from error
+        except OSError:
+            if replace:
+                previous.rename(destination)
+            raise
     elif not content_status(destination):
         raise ValueError("The verified content directory is missing.")
+    # Removing the old pack is safe only after the verified pack is in place.
+    if replace and previous.exists():
+        shutil.rmtree(previous)
+
+
+def _finish_content(destination, stage, progress):
+    if progress:
+        progress("Finishing installation", 0, 0)
+    job = json.loads((stage / "launcher-import.json").read_text(encoding="utf-8"))
+    replace = job.get("replace", False)
     state = destination.parent / "state"
+    if replace:
+        _check_services(destination)
     try:
-        if save and not state.exists():
+        with StateLock(state) if replace and state.is_dir() else nullcontext():
+            _activate_content(destination, stage, replace)
+    except OSError as error:
+        raise OSError(
+            f"The pack is verified, but installation could not finish at {destination}. Close anything using that folder, then choose Retry installation in Setup. {error}"
+        ) from error
+    try:
+        if job["save"] and not replace and not state.exists():
             if progress:
                 progress(ACCOUNT_CHECK, 0, 0)
-            import_account(save, state)
+            import_account(job["save"], state)
     finally:
         # A failed account import can be retried separately once content is installed.
         (stage / "verified").unlink()
@@ -135,17 +259,22 @@ def retry_content(destination, *, progress=None):
         _finish_content(destination, _staging(destination), progress)
 
 
-def _install(destination, prepare, *, progress=None, save=None):
+def _install(destination, prepare, *, progress=None, save=None, replace=False):
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with StateLock(destination.parent, filename=".content-import.lock"):
         if content_pending(destination):
             raise ValueError("A verified pack is waiting. Choose Retry installation in Setup.")
-        if destination.exists():
+        if replace:
+            _check_destination(destination)
+            _check_services(destination)
+        elif destination.exists():
             raise ValueError("This profile already has content. Use Verify content to check it.")
         stage = _staging(destination)
         job = stage / "launcher-import.json"
         if stage.exists():
+            if (stage / "previous-content").exists():
+                raise ValueError(f"A previous installation is still in the import folder: {stage}")
             if job.is_file():
                 shutil.rmtree(stage)
             else:
@@ -159,7 +288,10 @@ def _install(destination, prepare, *, progress=None, save=None):
         stage.mkdir()
         try:
             job.write_text(
-                json.dumps({"save": str(Path(save).resolve()) if save else None}), encoding="utf-8"
+                json.dumps(
+                    {"save": str(Path(save).resolve()) if save else None, "replace": replace}
+                ),
+                encoding="utf-8",
             )
             result = prepare(stage)
             (stage / "verified").touch()
@@ -170,25 +302,38 @@ def _install(destination, prepare, *, progress=None, save=None):
         return result
 
 
-def install_content(manifest, destination, *, progress=None, save=None):
+def install_content(manifest, destination, *, progress=None, save=None, replace=False):
     manifest = Path(manifest)
+    info = None
+    if replace:
+        if save is not None:
+            raise ValueError("Change game files separately from importing an account.")
+        info = load_manifest(manifest)
+        parts = (manifest.parent / safe_name(part["name"]) for part in info["parts"])
+        _check_sources(Path(destination), manifest, *parts)
 
     def prepare(stage):
-        _preflight(manifest, stage, save)
+        _preflight(manifest, stage, save, info)
         return import_pack(manifest, stage / "content", progress=progress)
 
-    return _install(destination, prepare, progress=progress, save=save)
+    return _install(destination, prepare, progress=progress, save=save, replace=replace)
 
 
-def install_dump(folder, apks, destination, *, progress=None):
-    from guardian_tales.content.dump_import import prepare_dump
+def install_dump(folder, apks, destination, *, progress=None, replace=False):
+    from guardian_tales.content.dump_import import game_directory, prepare_dump
     from guardian_tales.launcher.session import apk_files
+
+    if replace:
+        # A selected parent directory may contain a link to the actual game's files.
+        game_files = game_directory(folder)
+        _check_sources(Path(destination), folder, game_files, *apks)
+        folder = game_files
 
     def prepare(stage):
         with apk_files(apks) as paths:
             return prepare_dump(folder, paths, stage / "content", progress=progress)
 
-    return _install(destination, prepare, progress=progress)
+    return _install(destination, prepare, progress=progress, replace=replace)
 
 
 def import_account(archive, destination):

@@ -20,6 +20,8 @@ The portable launcher includes Python, the local server and the web dashboard. T
 
 For later sessions, open the same `Launcher.exe`. To update the launcher and bundled backend to the latest published version from `main`, stop the session and click **Check for updates**. Your save, resources and emulator selection stay in `Player data`. [Full launcher guide](docs/windows-launcher-preview.md)
 
+To replace the installed game files, stop the session and open **Setup → Game files → Change game files**. Choose a new Global 3.57.0 (431) dump with matching APKs, or a prepared content manifest. Your local save carries over.
+
 To keep a portable copy of your progress, stop the session and choose **Setup → Local account → Export save ZIP**. Save it outside the launcher folder. In a fresh installation, restore it with **Setup → Select save ZIP** and supply the game files separately.
 
 ## macOS launcher quick start

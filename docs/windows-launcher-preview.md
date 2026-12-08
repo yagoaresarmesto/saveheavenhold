@@ -12,6 +12,10 @@ Missing on-demand resources are listed in `Player data/local/client-data/import-
 
 **Using a prepared pack.** **Select manifest** and **Choose Drive folder** remain available. Unpack a Drive wrapper ZIP first, keep the manifest next to its original ZIP parts, and leave the save ZIP intact. Once both content and an account are ready, the launcher switches to **Play** and opens there on subsequent starts.
 
+**Change an existing installation.** Stop the local session and open **Setup → Game files → Change game files**. Choose **Game folder and APKs** for a fresh device dump or **Prepared content manifest** for a pack. The launcher checks the replacement before switching and keeps your local account. This accepts the same supported Global 3.57.0 (431) build as first-time setup. **Check for updates** in the footer updates the launcher software separately.
+
+If the replacement uses different static game data, the launcher keeps the previous mode settings under `Player data/local/client-data/mode-settings-backups` and restores them when you switch back to matching data.
+
 Before extraction, the launcher checks the ZIP parts, available disk space and Windows path lengths. It also tries creating and renaming a folder inside **Player data/local**. The progress bar shows the count for the current phase, including resource verification. If Windows blocks the final folder move, close anything using that folder and select **Setup → Retry installation**. You can close and reopen the launcher first. It keeps the verified pack and resumes the final move. If you also selected a save ZIP, keep it available until the account import finishes.
 
 **Try the dashboard.** Select **Server only**, start the local session, then open the web panel. This profile uses separate host ports and can run alongside the regular installation. Close the launcher or choose **Stop session** to stop its services. Each service writes its log under **Player data/logs**.

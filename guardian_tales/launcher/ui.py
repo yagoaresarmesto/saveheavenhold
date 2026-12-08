@@ -332,6 +332,19 @@ class Launcher:
                     row, "Select game folder", self.pick_dump, style="Main"
                 )
                 self.content_button = self.button(row, "Select manifest", self.pick_content)
+                self.change_button = ttk.Menubutton(
+                    row, text="Change game files", style="Change.TMenubutton"
+                )
+                self.actions.append(self.change_button)
+                change_menu = tk.Menu(self.change_button, tearoff=False)
+                change_menu.add_command(
+                    label="Game folder and APKs…", command=lambda: self.pick_dump(replace=True)
+                )
+                change_menu.add_command(
+                    label="Prepared content manifest…",
+                    command=lambda: self.pick_content(replace=True),
+                )
+                self.change_button.configure(menu=change_menu)
                 self.verify_button = self.button(row, "Verify content", self.verify)
                 self.retry_button = self.button(
                     row, "Retry installation", self.retry_installation, style="Main"
@@ -463,13 +476,14 @@ class Launcher:
         self.setup_heading.configure(
             text="Installation settings" if ready else "Set up your launcher"
         )
-        self.setup_hint.configure(
-            text=(
-                "Manage your local files and emulator."
-                if ready
-                else "Select your game dump and APKs, then import your account ZIP."
+        setup_hint = "Select your game dump and APKs, then import your account ZIP."
+        if running:
+            setup_hint = "Stop the session to change your game files."
+        elif ready:
+            setup_hint = (
+                "Manage game files for Global 3.57.0 (431), your account and your emulator."
             )
-        )
+        self.setup_hint.configure(text=setup_hint)
         self.emulator_state.configure(
             text=(
                 "Emulator tool detected"
@@ -518,6 +532,7 @@ class Launcher:
             self.retry_button,
             self.dump_button,
             self.content_button,
+            self.change_button,
             self.verify_button,
         ):
             button.pack_forget()
@@ -525,6 +540,8 @@ class Launcher:
             self.retry_button.pack(side="right")
         elif self.session.content.exists():
             self.verify_button.pack(side="right")
+            if content:
+                self.change_button.pack(side="right", padx=(0, 8))
         else:
             self.content_button.pack(side="right")
             self.dump_button.pack(side="right", padx=(0, 8))
@@ -672,7 +689,7 @@ class Launcher:
         self.feedback.set(str(issue), warning=True)
         self.feedback.offer(issue.action, actions[issue.action])
 
-    def pick_content(self):
+    def pick_content(self, *, replace=False):
         path = filedialog.askopenfilename(
             title="Select the Drive content manifest",
             filetypes=[("Content manifest", "content-manifest.json")],
@@ -680,13 +697,15 @@ class Launcher:
         if path:
             self.task(
                 "Importing and checking the content pack. This may take several minutes…",
-                lambda: install_content(path, self.session.content, progress=self.report_progress),
+                lambda: install_content(
+                    path, self.session.content, progress=self.report_progress, replace=replace
+                ),
                 lambda _: self.files_status.set("Content verified."),
                 notice=self.files_status,
             )
 
-    def pick_dump(self):
-        folder = filedialog.askdirectory(title="Select the dumped game folder")
+    def pick_dump(self, *, replace=False):
+        folder = filedialog.askdirectory(title="Select a Global 3.57.0 (431) game dump")
         if not folder:
             return
         paths = filedialog.askopenfilenames(
@@ -708,7 +727,7 @@ class Launcher:
         self.task(
             "Preparing your dump and APKs. This may take several minutes…",
             lambda: install_dump(
-                folder, paths, self.session.content, progress=self.report_progress
+                folder, paths, self.session.content, progress=self.report_progress, replace=replace
             ),
             finished,
             notice=self.files_status,

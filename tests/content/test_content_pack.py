@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 from guardian_tales.content.content_pack import (
     CORE_REFERENCES,
     INITIAL_ZIP,
+    REFERENCES,
     build,
     check,
     import_pack,
@@ -172,6 +173,113 @@ class ContentPackTests(unittest.TestCase):
         install_content(source, destination)
         self.assertEqual(content_status(destination), manifest["content_id"])
         self.assertEqual((state / "server.sqlite3").read_bytes(), b"existing progress")
+
+    def test_interrupted_replacement_keeps_old_pack_intact_and_retries_without_sources(self):
+        destination = self.folder / "local/client-data"
+        retired = self.reference / "story_catalog.json"
+        retired.write_text("{}")
+        original = self.prepare()
+        install_content(self.release / "content-manifest.json", destination)
+        state = destination.parent / "state/server.sqlite3"
+        state.parent.mkdir()
+        state.write_bytes(b"saved progress")
+
+        retired.unlink()
+        (self.reference / "static_data_get.bin").write_bytes(b"updated bootstrap")
+        release = self.folder / "updated"
+        updated = build(self.reference, [self.root], release, "updated-content")
+        rename = Path.rename
+
+        def lock_final_move(path, target):
+            if path.name == "content" and target == destination:
+                raise PermissionError("locked")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", lock_final_move), self.assertRaises(OSError):
+            install_content(release / "content-manifest.json", destination, replace=True)
+        self.assertEqual(content_status(destination), original["content_id"])
+        self.assertEqual(check(destination)["result"], "PASS")
+        self.assertTrue((destination / "reference" / retired.name).is_file())
+        self.assertTrue(content_pending(destination))
+        self.assertEqual(state.read_bytes(), b"saved progress")
+
+        shutil.rmtree(release)
+        retry_content(destination)
+        self.assertEqual(content_status(destination), updated["content_id"])
+        self.assertEqual(check(destination)["result"], "PASS")
+        self.assertEqual(
+            (destination / "reference/static_data_get.bin").read_bytes(), b"updated bootstrap"
+        )
+        self.assertFalse((destination / "reference" / retired.name).exists())
+        self.assertFalse(content_pending(destination))
+        self.assertEqual(state.read_bytes(), b"saved progress")
+
+    def test_replacement_retains_release_stored_inside_current_installation(self):
+        destination = self.folder / "local/client-data"
+        original = self.prepare()
+        install_content(self.release / "content-manifest.json", destination)
+        release = destination / "download"
+        shutil.copytree(self.release, release)
+
+        with self.assertRaises(ValueError):
+            install_content(release / "content-manifest.json", destination, replace=True)
+        self.assertTrue((release / original["parts"][0]["name"]).is_file())
+        self.assertEqual(content_status(destination), original["content_id"])
+        self.assertFalse(content_pending(destination))
+
+    def test_change_game_files_restores_settings_for_the_matching_static_data(self):
+        destination = self.folder / "local/client-data"
+        self.prepare()
+        source = self.release / "content-manifest.json"
+        install_content(source, destination)
+        settings = destination / "reference/kamazone_selection.json"
+        settings.write_text('{"season": 40}')
+        install_content(source, destination, replace=True)
+        self.assertEqual(json.loads(settings.read_text()), {"season": 40})
+
+        updated = self.folder / "updated"
+        (self.reference / "static_data_get.bin").write_bytes(b"different static tables")
+        build(self.reference, [self.root], updated, "updated-static")
+        install_content(updated / "content-manifest.json", destination, replace=True)
+        self.assertFalse(settings.exists())
+        settings.write_text('{"season": 1}')
+
+        install_content(source, destination, replace=True)
+        self.assertEqual(json.loads(settings.read_text()), {"season": 40})
+        install_content(updated / "content-manifest.json", destination, replace=True)
+        self.assertEqual(json.loads(settings.read_text()), {"season": 1})
+
+    def test_mode_settings_do_not_override_references_shipped_by_a_pack(self):
+        destination = self.folder / "local/client-data"
+        previous = "lobby_notice.json"
+        incoming = "lobby_notice_snapshots.json"
+        # Exercise a release that includes files also used as local panel settings.
+        with patch(
+            "guardian_tales.content.content_pack.REFERENCES", (*REFERENCES, previous, incoming)
+        ):
+            (self.reference / previous).write_text("old release")
+            self.prepare()
+            install_content(self.release / "content-manifest.json", destination)
+            (destination / "reference" / incoming).write_text("customized locally")
+            (self.reference / previous).unlink()
+            (self.reference / incoming).write_text("new release")
+            updated = self.folder / "updated"
+            build(self.reference, [self.root], updated, "updated-content")
+
+            install_content(updated / "content-manifest.json", destination, replace=True)
+            self.assertEqual(check(destination)["result"], "PASS")
+            self.assertEqual((destination / "reference" / incoming).read_text(), "new release")
+            self.assertFalse((destination / "reference" / previous).exists())
+
+    def test_replace_does_not_remove_an_unrecognized_existing_directory(self):
+        destination = self.folder / "local/client-data"
+        destination.mkdir(parents=True)
+        document = destination / "keep.txt"
+        document.write_text("existing files")
+        self.prepare()
+        with self.assertRaises(ValueError):
+            install_content(self.release / "content-manifest.json", destination, replace=True)
+        self.assertEqual(document.read_text(), "existing files")
 
     def test_build_import_and_check_expand_archives_without_private_state(self):
         with patch("guardian_tales.content.content_pack.MAX_PART_BYTES", 1600):

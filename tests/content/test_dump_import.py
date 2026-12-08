@@ -17,7 +17,7 @@ from guardian_tales.content.dump_catalogs import build_catalogs
 from guardian_tales.content.dump_import import game_directory, inspect_apks
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.launcher.session import imported_apks
-from guardian_tales.launcher.setup import content_status, install_dump
+from guardian_tales.launcher.setup import content_pending, content_status, install_dump
 from guardian_tales.modes.guild.raid_static import decode, records
 
 
@@ -313,6 +313,47 @@ class DumpInstallationTests(unittest.TestCase):
                 install_dump(dump, apks, content)
             self.assertFalse(content.exists())
             self.assertFalse(content.with_name(".client-data-import").exists())
+
+    def test_dump_replacement_checks_new_files_before_switching_installers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            dump, files, apks = fixture(root)
+            content = root / "profile/client-data"
+            with (
+                patch.object(dump_codec, "apk_metadata", return_value=([], [])),
+                patch("guardian_tales.content.dump_catalogs.build_catalogs"),
+            ):
+                install_dump(dump, apks, content)
+                state = content.parent / "state/server.sqlite3"
+                state.parent.mkdir()
+                state.write_bytes(b"existing account")
+                original_apks = [Path(p).read_bytes() for p in imported_apks(content)]
+                with zipfile.ZipFile(apks[0], "a") as archive:
+                    archive.writestr("assets/new.txt", b"updated APK")
+                index = files / "Android.index"
+                original_index = index.read_bytes()
+                index.write_bytes(encrypted(b"Assets/missing.png\t" + b"0" * 40 + b"\t1\tdate\n"))
+                with self.assertRaisesRegex(ValueError, "missing required resource"):
+                    install_dump(dump, apks, content, replace=True)
+                self.assertEqual(check(content)["result"], "PASS")
+                self.assertEqual(
+                    [Path(p).read_bytes() for p in imported_apks(content)], original_apks
+                )
+                self.assertEqual(
+                    (content / "resources/files/Android.index").read_bytes(), original_index
+                )
+                self.assertEqual(state.read_bytes(), b"existing account")
+                self.assertFalse(content_pending(content))
+
+                index.write_bytes(original_index)
+                updated_apks = [path.read_bytes() for path in apks]
+                report = install_dump(dump, apks, content, replace=True)
+                self.assertEqual(report["result"], "PASS")
+                self.assertEqual(check(content)["result"], "PASS")
+                self.assertEqual(
+                    [Path(p).read_bytes() for p in imported_apks(content)], updated_apks
+                )
+                self.assertEqual(state.read_bytes(), b"existing account")
 
     def test_detects_layouts_and_rejects_ambiguous_or_regional_dumps(self):
         with tempfile.TemporaryDirectory() as temp:

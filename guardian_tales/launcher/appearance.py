@@ -117,6 +117,19 @@ class Appearance:
         )
         s.map("Nav.TRadiobutton", foreground=[("selected", "#e7dfff")])
         s.configure(
+            "Change.TMenubutton",
+            font=(FONT, 10, "bold"),
+            padding=(11, 6),
+            background="#2a2e42",
+            foreground=FG,
+            arrowcolor=FG,
+        )
+        s.map(
+            "Change.TMenubutton",
+            background=[("disabled", "#252839"), ("active", "#383d56")],
+            foreground=[("disabled", "#9395aa")],
+        )
+        s.configure(
             "Target.TMenubutton",
             font=(FONT, 28, "bold"),
             padding=(0, 0),
