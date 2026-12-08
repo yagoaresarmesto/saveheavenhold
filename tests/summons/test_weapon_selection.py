@@ -10,12 +10,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from guardian_tales.content.content_pack import FORMAT, metadata
 from guardian_tales.modes.guild.raid_static import compress, digest
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, PacketError, encode_packet
 from guardian_tales.settlement.village import MAX_REVISION
-from guardian_tales.summons.weapon_selection import ROUTE
+from guardian_tales.summons.weapon_selection import ROUTE, selection_checksum
 from tests import FIXTURES
 from tests.account.test_snapshots import synthetic_snapshot
 
@@ -138,6 +139,69 @@ class WeaponSelectionTests(unittest.TestCase):
         )
         self.assertEqual(list(self.db.iterdump()), before)
         self.assertEqual(self.db.total_changes, changes)
+
+    def test_original_dump_wishlist_refreshes_hero_popup_rows_and_keeps_custom_pools(self):
+        refs = self.root / "installed" / "reference"
+        refs.mkdir(parents=True)
+        hero = {"Playable": True, "SummonCategory": "Unique"}
+        self.static["heroes"] = [
+            dict(hero, Id=10, OriginId=10, SummonCategory="Normal"),
+            dict(hero, Id=502, OriginId=502, DateFrom={"Switch": "2022-10-18T10:00:00+09"}),
+            dict(hero, Id=204, OriginId=204, VersionFrom={"KakaoGlobal": "v3.58"}),
+            dict(hero, Id=1204, OriginId=204),
+        ]
+        self.write_static()
+        static = refs / "static_data_get.bin"
+        static.write_bytes((self.root / static.name).read_bytes())
+        common = {"SummonCategory": "Unique", "SummonEventType": "Character", "IsNew": False}
+        legacy = [
+            dict(common, Id=2, CharacterOriginId=502),
+            dict(common, Id=3, CharacterOriginId=204),
+        ]
+        sidecar = refs / "summon_selection_catalog.json"
+        sidecar.write_text(json.dumps({"characters": legacy}))
+        manifest = {
+            "format": FORMAT,
+            "client": {"version": "3.58.0", "version_code": 433, "region": "eu"},
+            "content_id": "global-3.58.0-device-dump",
+            "references": {p.name: metadata(p) for p in (sidecar, static)},
+        }
+        (refs.parent / "content-manifest.json").write_text(json.dumps(manifest))
+        store = GuestStore(self.db, refs)
+        session = BootstrapSession(store)
+        session.signed_in = True
+        before = store.account.profile()
+        entry = self.call(route="/summon/enter", session=session)
+        event = self.call(route="/summon/on-event", session=session)
+        self.assertEqual(entry["Checksum"], event["Checksum"])
+        self.assertNotEqual(
+            entry["Checksum"], selection_checksum(legacy, event["SelectableWeapon"])
+        )
+        self.assertEqual(
+            event["SelectableCharacter"],
+            [
+                dict(
+                    common,
+                    Id=1,
+                    CharacterOriginId=204,
+                    VersionFrom={"KakaoGlobal": "v3.58"},
+                    SelectableFrom={},
+                ),
+                dict(
+                    common,
+                    Id=2,
+                    CharacterOriginId=502,
+                    VersionFrom={},
+                    SelectableFrom={"Switch": "2022-10-18T01:00:00+00:00"},
+                ),
+            ],
+        )
+        self.assertEqual(json.loads(sidecar.read_bytes())["characters"], legacy)
+        self.assertEqual(store.account.profile(), before)
+        legacy[0]["IsNew"] = True
+        sidecar.write_text(json.dumps({"characters": legacy[:1]}))
+        custom = self.call(route="/summon/on-event", session=session)
+        self.assertEqual(custom["SelectableCharacter"], legacy[:1])
 
     def test_weapon_categories_and_media_collections_match_native_model_types(self):
         catalog = self.call(route="/summon/on-event")

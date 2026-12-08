@@ -18,7 +18,7 @@ from guardian_tales.content.dump_import import game_directory, inspect_apks
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.launcher.session import imported_apks
 from guardian_tales.launcher.setup import content_status, install_dump
-from guardian_tales.modes.guild.raid_static import decode, records
+from guardian_tales.modes.guild.raid_static import compress, decode, digest, records
 
 
 def encrypted(data, revision=7):
@@ -273,6 +273,34 @@ class DumpInstallationTests(unittest.TestCase):
                 catalog["client"], {"version": "3.58.0", "version_code": 433, "region": "eu"}
             )
             self.assertIn(20003, catalog["myth_ids"])
+
+            # A device dump can reconstruct its configured draw pool and prices.
+            # Only the two relevant stock tables are needed.
+            raw_tables = []
+            for name in ("heroes", "constants"):
+                raw = json.dumps(tables[name])
+                raw_tables.extend([name, raw, "1", digest(raw.encode())])
+            source = compress(("\n".join(raw_tables) + "\n").encode())
+            installed = directory / "installed"
+            reference = installed / "reference"
+            reference.mkdir(parents=True)
+            (reference / "static_data_get.bin").write_bytes(source)
+            (installed / "content-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "format": "guardian-tales-content-v1",
+                        "content_id": "global-3.58.0-device-dump",
+                        "client": catalog["client"],
+                        "references": {
+                            "static_data_get.bin": {
+                                "bytes": len(source),
+                                "sha256": hashlib.sha256(source).hexdigest(),
+                            }
+                        },
+                    }
+                )
+            )
+            self.assertEqual(load_draw_catalog(ReferenceData(reference)), load_draw_catalog(refs))
 
     def test_imports_358_and_rejects_mixed_versions_before_installation(self):
         with tempfile.TemporaryDirectory() as temp:

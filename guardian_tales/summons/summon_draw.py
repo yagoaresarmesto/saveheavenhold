@@ -16,9 +16,9 @@ CATEGORIES = {"Normal", "Story", "Unique"}
 
 
 def load_draw_catalog(references):
-    if not (references.directory / "summon_draw_catalog.json").is_file():
+    value = references.optional_catalog("summon_draw_catalog.json", 2 * 1024 * 1024)
+    if value is None:
         raise ValueError("An explicit local summon-draw catalog is required")
-    value = references.json("summon_draw_catalog.json")
     keys = {
         "heroes",
         "origin_by_spec",

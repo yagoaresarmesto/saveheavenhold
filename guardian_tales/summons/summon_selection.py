@@ -4,11 +4,46 @@
 import hashlib
 import json
 
+CATALOG = "summon_selection_catalog.json"
+
+
+def _catalog(references):
+    path = references.directory / CATALOG
+    if not path.is_file():
+        return references.generated_catalog(CATALOG)
+    raw = path.read_bytes()
+    value = json.loads(raw)
+    if value is None:
+        raise ValueError("Invalid external summon-selection catalog")
+    rows = value.get("characters") if isinstance(value, dict) else None
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or not all(
+            isinstance(row, dict) and "SelectableFrom" not in row and "VersionFrom" not in row
+            for row in rows
+        )
+    ):
+        return value
+
+    # Older dump imports omitted both service maps and numbered all hero categories.
+    # Only replace an original generated sidecar. A user's custom pool takes precedence.
+    manifest = references.content_manifest
+    if manifest.get("content_id") == f"global-{references.client_version}-device-dump":
+        original = manifest.get("references", {}).get(CATALOG)
+        if original == {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}:
+            generated = references.generated_catalog(CATALOG)
+            if generated is not None:
+                return generated
+    return value
+
 
 def load_selection_catalog(references):
-    if references is None or not (references.directory / "summon_selection_catalog.json").is_file():
+    if references is None:
         return None
-    value = references.json("summon_selection_catalog.json")
+    value = _catalog(references)
+    if value is None:
+        return None
     rows = value.get("characters") if isinstance(value, dict) else None
     if not isinstance(rows, list) or not 1 <= len(rows) <= 1000:
         raise ValueError("Invalid external summon-selection catalog")

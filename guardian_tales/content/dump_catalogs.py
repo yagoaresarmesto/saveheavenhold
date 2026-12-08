@@ -20,6 +20,44 @@ def global_value(value):
     )
 
 
+def stamp(value):
+    value = global_value(value)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat()
+
+
+def summon_selection_catalog(heroes):
+    origins = sorted(
+        (
+            hero
+            for hero in heroes
+            if hero.get("Playable")
+            and hero.get("Id") == hero.get("OriginId")
+            and hero.get("SummonCategory") == "Unique"
+        ),
+        key=lambda hero: hero["Id"],
+    )
+    return {
+        "characters": [
+            {
+                "Id": index,
+                "CharacterOriginId": hero["Id"],
+                "SummonCategory": "Unique",
+                "SummonEventType": "Character",
+                "IsNew": False,
+                "VersionFrom": hero.get("VersionFrom", {}),
+                "SelectableFrom": {k: stamp(v) for k, v in hero.get("DateFrom", {}).items()},
+            }
+            for index, hero in enumerate(origins, 1)
+        ]
+    }
+
+
 def build_catalogs(tables, directory, version=DEFAULT_VERSION):
     def write(name, value, client=False):
         if client:
@@ -31,71 +69,10 @@ def build_catalogs(tables, directory, version=DEFAULT_VERSION):
     heroes = tables["heroes"]
     playable = [r for r in heroes if r.get("Playable")]
     constants = tables["constants"]
-    exps = tables["exps2"]
-    experience = [0] + [r["TotalExps"] for r in exps["LevelExps"]]
-    caps = [
-        {"opened_stage_id": r["OpenedStageId"], "max_level": global_value(r["CharacterMaxLevel"])}
-        for r in exps["MaxLevels"]
-    ]
-    training = {"experience_by_level": experience, "caps": caps}
-    write("training", training)
-    write(
-        "imported_training",
-        {
-            **training,
-            "free_experience": True,
-            "character_ids": sorted(r["Id"] for r in heroes),
-            "myth_ids": sorted(r["Id"] for r in heroes if r.get("Rank") == 6),
-            "limit_break_coefficient": 3,
-            "blessing_coefficient": 5,
-            "myth_coefficient": 20,
-            "max_limit_breaks": exps["Constants"]["MaxLimitBreak"],
-            "max_bless_level": len(exps.get("HeroBlessing", [])),
-        },
-        True,
-    )
+    experience = _training(tables, write)
 
-    base = {
-        str(r["Id"]): {"rank": r["Rank"], "category": r["SummonCategory"]}
-        for r in playable
-        if r.get("Id") == r.get("OriginId")
-        and r.get("SummonCategory") in {"Normal", "Story", "Unique"}
-    }
-    write(
-        "summon_draw",
-        {
-            "heroes": base,
-            "origin_by_spec": {
-                str(r["Id"]): r["OriginId"] for r in playable if str(r.get("OriginId")) in base
-            },
-            "category_weights": {"Normal": 75, "Story": 20, "Unique": 5},
-            "duplicate_crystals": {
-                n: constants["SummonDuplicated" + n + "Character"]
-                for n in ("Normal", "Story", "Unique")
-            },
-            "gem_costs": {"1": constants["GemsForSummon"], "10": constants["GemsForSummonTen"]},
-            "ticket_item_id": 110007,
-            "selectable_ticket_item_id": 110015,
-            "hero_crystal_asset_id": 70009,
-            "mileage_asset_id": 70014,
-        },
-    )
-    write(
-        "summon_selection",
-        {
-            "characters": [
-                {
-                    "Id": i,
-                    "CharacterOriginId": int(k),
-                    "SummonCategory": "Unique",
-                    "SummonEventType": "Character",
-                    "IsNew": False,
-                }
-                for i, (k, r) in enumerate(base.items(), 1)
-                if r["category"] == "Unique"
-            ]
-        },
-    )
+    _summon_draw(tables, write)
+    write("summon_selection", summon_selection_catalog(heroes))
     write(
         "stamina_purchase",
         {
@@ -295,8 +272,7 @@ def build_catalogs(tables, directory, version=DEFAULT_VERSION):
         "orbital_entry": {"floors": [r["Id"] for r in tables.get("infinitytowerfloors", [])]},
         "orbital_completion": {"no_rewards": True},
         "orbital_preset": {"count": 5},
-        "village_gift_mock": {"cooldown_seconds": 21600},
-        "village_obstacle_mock": {"regenerating_specs": {"321002": 57600}},
+        **VILLAGE_POLICIES,
         "basecamp_harvest": {
             "portal_specs": [200502],
             "min_seconds": 60,
@@ -327,17 +303,72 @@ def build_catalogs(tables, directory, version=DEFAULT_VERSION):
         True,
     )
 
-    dates = {r["Id"]: r for r in tables.get("seasondate", {}).get("EventPeriod", [])}
+    _guild_seasons(tables, write)
+    _missions(tables, write)
+    _village(tables, write)
+    _punchking(tables, write)
 
-    def stamp(value):
-        value = global_value(value)
-        try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
-            parsed = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc).isoformat()
+
+def _summon_draw(tables, write):
+    playable = [row for row in tables["heroes"] if row.get("Playable")]
+    constants = tables["constants"]
+    base = {
+        str(r["Id"]): {"rank": r["Rank"], "category": r["SummonCategory"]}
+        for r in playable
+        if r.get("Id") == r.get("OriginId")
+        and r.get("SummonCategory") in {"Normal", "Story", "Unique"}
+    }
+    write(
+        "summon_draw",
+        {
+            "heroes": base,
+            "origin_by_spec": {
+                str(r["Id"]): r["OriginId"] for r in playable if str(r.get("OriginId")) in base
+            },
+            "category_weights": {"Normal": 75, "Story": 20, "Unique": 5},
+            "duplicate_crystals": {
+                n: constants["SummonDuplicated" + n + "Character"]
+                for n in ("Normal", "Story", "Unique")
+            },
+            "gem_costs": {"1": constants["GemsForSummon"], "10": constants["GemsForSummonTen"]},
+            "ticket_item_id": 110007,
+            "selectable_ticket_item_id": 110015,
+            "hero_crystal_asset_id": 70009,
+            "mileage_asset_id": 70014,
+        },
+    )
+
+
+def _training(tables, write):
+    heroes = [row for row in tables["heroes"] if row.get("Playable") is True]
+    exps = tables["exps2"]
+    experience = [0] + [r["TotalExps"] for r in exps["LevelExps"]]
+    caps = [
+        {"opened_stage_id": r["OpenedStageId"], "max_level": global_value(r["CharacterMaxLevel"])}
+        for r in exps["MaxLevels"]
+    ]
+    training = {"experience_by_level": experience, "caps": caps}
+    write("training", training)
+    write(
+        "imported_training",
+        {
+            **training,
+            "free_experience": True,
+            "character_ids": sorted(r["Id"] for r in heroes),
+            "myth_ids": sorted(r["Id"] for r in heroes if r.get("Rank") == 6),
+            "limit_break_coefficient": 3,
+            "blessing_coefficient": 5,
+            "myth_coefficient": 20,
+            "max_limit_breaks": exps["Constants"]["MaxLimitBreak"],
+            "max_bless_level": len(exps.get("HeroBlessing", [])),
+        },
+        True,
+    )
+    return experience
+
+
+def _guild_seasons(tables, write):
+    dates = {r["Id"]: r for r in tables.get("seasondate", {}).get("EventPeriod", [])}
 
     raid = tables.get("guildraid2", {})
     details = {r["Id"]: r for r in raid.get("BossDetails", [])}
@@ -385,10 +416,9 @@ def build_catalogs(tables, directory, version=DEFAULT_VERSION):
     ]
     if meteor:
         write("guild_meteor_entry", {"fresh_local": True, "seasons": meteor}, True)
-    _settlement_missions(tables, write)
 
 
-def _settlement_missions(tables, write):
+def _missions(tables, write):
     from guardian_tales.rewards.challenge_progress import CONDITIONS
 
     items = {r["Id"]: r for r in tables["items"]}
@@ -487,6 +517,9 @@ def _settlement_missions(tables, write):
                 },
             },
         )
+
+
+def _village(tables, write):
     village = tables.get("lobbyvillage", {})
     buildings = {}
     for row in village.get("LobbyBuildings", []):
@@ -539,6 +572,9 @@ def _settlement_missions(tables, write):
         },
         True,
     )
+
+
+def _punchking(tables, write):
     punch = tables.get("guildpunchking", {})
     monsters = {r["Id"]: r for r in punch.get("Monsters", [])}
     latest = sorted(punch.get("Seasons", []), key=lambda r: r["Id"], reverse=True)[:3]
@@ -568,3 +604,54 @@ def _settlement_missions(tables, write):
             },
             True,
         )
+
+
+VILLAGE_POLICIES = {
+    "village_gift_mock": {"cooldown_seconds": 21600},
+    "village_obstacle_mock": {"regenerating_specs": {"321002": 57600}},
+}
+
+
+def _summon_selection(tables, write):
+    write("summon_selection", summon_selection_catalog(tables["heroes"]))
+
+
+def _village_policy(tables, write):
+    if tables["lobbyvillage"].get("LobbyBuildings"):
+        for name, value in VILLAGE_POLICIES.items():
+            write(name, value, True)
+
+
+# Runtime recovery reads only the tables needed by the missing sidecar.
+CATALOG_SOURCES = {
+    "guild_raid_entry": (_guild_seasons, ("guildraid2", "seasondate")),
+    "guild_meteor_entry": (_guild_seasons, ("guildmeteor", "seasondate")),
+    "guild_punchking": (_punchking, ("guildpunchking",)),
+    "summon_selection": (_summon_selection, ("heroes",)),
+    "summon_draw": (_summon_draw, ("heroes", "constants")),
+    "training": (_training, ("heroes", "exps2")),
+    "imported_training": (_training, ("heroes", "exps2")),
+    "challenge_mission": (_missions, ("items", "missions")),
+    "imported_challenge_mission": (_missions, ("items", "missions")),
+    "village_obstacle_mock": (_village_policy, ("lobbyvillage",)),
+    "village_gift_mock": (_village_policy, ("lobbyvillage",)),
+}
+
+
+def derive_catalog(name, records, version):
+    generate, sources = CATALOG_SOURCES[name]
+    if not all(source in records for source in sources):
+        return None
+    result = None
+
+    def write(label, value, client=False):
+        nonlocal result
+        if label == name:
+            result = {"client": client_identity(version), **value} if client else value
+
+    tables = {source: json.loads(records[source][1]) for source in sources}
+    try:
+        generate(tables, write)
+    except (KeyError, StopIteration, IndexError, TypeError, AttributeError) as exc:
+        raise ValueError(f"Invalid source tables for the {name} catalog") from exc
+    return result
