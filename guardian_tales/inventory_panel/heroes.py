@@ -18,6 +18,7 @@ from guardian_tales.heroes import (
     hero_myth,
     hero_reset,
     imported_training,
+    training,
 )
 from guardian_tales.heroes.characters import owned_character
 from guardian_tales.settlement.village import MAX_REVISION, integer
@@ -107,11 +108,9 @@ class HeroEditor(GameSaveEditor):
     def training_policy(self, db):
         refs = self.catalog.refs
         imported = is_imported(db)
-        if imported and (refs.directory / "imported_training_catalog.json").is_file():
-            return imported, imported_training.load_catalog(refs)
-        if not imported and (refs.directory / "training_catalog.json").is_file():
-            return imported, refs.json("training_catalog.json")
-        return imported, None
+        if imported:
+            return imported, imported_training.load_catalog(refs, required=False)
+        return imported, training.load_catalog(refs)
 
     def training(self, policy_info, profile, hero):
         imported, policy = policy_info
@@ -124,12 +123,16 @@ class HeroEditor(GameSaveEditor):
             cap = 1 + imported_training.hero_cap(
                 policy, imported_training.story_cap(policy, progress), hero
             )
-        elif hero["CharacterId"] in (1, 2) and not (
-            hero.get("BlessLevel") or hero.get("LimitBreaks")
+        elif policy is not None:
+            cap = training.level_cap(policy, imported_training.story_cap(policy, progress), hero)
+            if not cap:
+                return (), 0
+        elif (
+            hero["Id"] == 1
+            and hero["CharacterId"] in (1, 2)
+            and not (hero.get("BlessLevel") or hero.get("LimitBreaks"))
         ):
-            if policy is None:
-                return ([0, 37], 2) if hero["Id"] == 1 else ((), 0)
-            cap = imported_training.story_cap(policy, progress)
+            return [0, 37], 2
         else:
             return (), 0
         levels = policy["experience_by_level"]

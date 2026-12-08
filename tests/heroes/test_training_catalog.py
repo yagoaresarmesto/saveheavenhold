@@ -3,9 +3,13 @@
 
 import json
 import sqlite3
+import tempfile
 import unittest
-from unittest.mock import patch
+from pathlib import Path
 
+from guardian_tales.content.content_pack import FORMAT, metadata
+from guardian_tales.heroes.characters import new_character
+from guardian_tales.modes.guild.raid_static import compress, digest
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, encode_packet
@@ -130,20 +134,82 @@ class CatalogTrainingTests(unittest.TestCase):
         self.assertEqual(self.account.profile(), self.profile)
 
     def test_invalid_catalog_and_advanced_character_are_rejected(self):
-        for catalog in (
-            [],
-            {},
-            {"experience_by_level": [0, True], "caps": []},
-            {"experience_by_level": [0, 37, 20], "caps": [{"opened_stage_id": 0, "max_level": 2}]},
-        ):
-            with patch.object(self.account.references, "json", return_value=catalog):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "training_catalog.json"
+            account = GuestStore(self.db, path.parent).account
+            for catalog in (
+                [],
+                {},
+                {"experience_by_level": [0, True], "caps": []},
+                {
+                    "experience_by_level": [0, 37, 20],
+                    "caps": [{"opened_stage_id": 0, "max_level": 2}],
+                },
+            ):
+                path.write_text(json.dumps(catalog))
                 with self.assertRaises(ValueError):
-                    self.train({"1": 37}, "bad-catalog")
+                    account.add_character_experience({"Experiences": {"1": 37}}, "bad-catalog")
         self.profile["User"]["Characters"][0]["LimitBreaks"] = 1
         self.save()
         with self.assertRaises(ValueError):
             self.train({"1": 37}, "advanced")
         self.assertEqual(self.account.profile(), self.profile)
+
+    def test_installed_tables_train_owned_forms_with_native_caps_costs_and_retries(self):
+        refs = Path(self.enterContext(tempfile.TemporaryDirectory())) / "reference"
+        refs.mkdir()
+        tables = {
+            "heroes": [
+                {"Id": spec, "Playable": playable, "Rank": rank}
+                for spec, playable, rank in ((31, True, 2), (32, True, 6), (99, False, 6))
+            ],
+            "exps2": {
+                "LevelExps": [{"TotalExps": i * 10} for i in range(1, 35)],
+                "MaxLevels": [{"OpenedStageId": 0, "CharacterMaxLevel": 2}],
+                "Constants": {"MaxLimitBreak": 5},
+                "HeroBlessing": [{}],
+            },
+        }
+        source = refs / "static_data_get.bin"
+        lines = []
+        for name, value in tables.items():
+            row = json.dumps(value)
+            lines.extend((name, row, "1", digest(row.encode())))
+        source.write_bytes(compress(("\n".join(lines) + "\n").encode()))
+        (refs.parent / "content-manifest.json").write_text(
+            json.dumps(
+                {
+                    "format": FORMAT,
+                    "client": {"version": "3.58.0", "version_code": 433, "region": "eu"},
+                    "content_id": "synthetic-prepared-pack",
+                    "references": {source.name: metadata(source)},
+                }
+            )
+        )
+        self.store = GuestStore(self.db, refs)
+        self.account = self.store.account
+        self.profile["User"]["Characters"].extend(
+            [
+                new_character(2, 31),
+                dict(new_character(3, 32), LimitBreaks=1, BlessLevel=1),
+                new_character(4, 99),
+                new_character(5, 999),
+            ]
+        )
+        self.save()
+        for changes in ({"2": 30}, {"3": 310}, {"2": 10, "4": 10}, {"5": 10}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.train(changes, "invalid")
+        self.assertEqual(self.account.profile(), self.profile)
+        paid = self.train({"2": 20, "3": 280}, "paid")
+        self.assertEqual(self.train({"3": 280, "2": 20}, "paid"), paid)
+        self.assertEqual(next(a for a in paid["User"]["Assets"] if a["Id"] == 70004)["Amount"], 700)
+        free = self.account.add_character_experience({"Experiences": {"3": 20}}, "panel", free=True)
+        self.assertEqual(free["User"]["Assets"], paid["User"]["Assets"])
+        self.assertEqual(
+            [hero["Experience"] for hero in free["User"]["Characters"]], [0, 20, 300, 0, 0]
+        )
+        self.assertEqual(free["UserRecord"]["AddCharacterExperienceAmount"], 320)
 
     def test_profile_failure_rolls_back_request_receipt_and_tutorial_marker(self):
         self.db.execute(

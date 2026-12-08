@@ -68,7 +68,8 @@ def grant(account, profile, rewards):
                 raise ValueError("Invalid story quest hero reward")
             if any(row["CharacterId"] == spec_id for row in user["Characters"]):
                 continue
-            levels = account.references.json("training_catalog.json").get("experience_by_level")
+            training = account.references.optional_catalog("training_catalog.json", 1024 * 1024)
+            levels = training.get("experience_by_level") if training else None
             next_id = user["CharacterIdCounter"] + 1
             if (
                 not isinstance(levels, list)

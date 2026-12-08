@@ -22,11 +22,12 @@ def create_tables(db):
     )
 
 
-def load_catalog(references):
-    path = references.directory / "imported_training_catalog.json"
-    if not path.is_file() or path.stat().st_size > 1024 * 1024:
+def load_catalog(references, *, required=True):
+    catalog = references.optional_catalog("imported_training_catalog.json", 1024 * 1024)
+    if catalog is None:
+        if not required:
+            return None
         raise ValueError("Free imported training requires a matching external catalog")
-    catalog = references.json(path.name)
     if not isinstance(catalog, dict) or catalog.get("client") != references.client:
         raise ValueError("Invalid imported training catalog client")
     levels, caps = catalog.get("experience_by_level"), catalog.get("caps")

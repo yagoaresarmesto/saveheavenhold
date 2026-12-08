@@ -6,9 +6,61 @@ import json
 from guardian_tales.campaigns.campaign import FIRST_STAGE_ID, STAGE_CLEARED
 
 from .characters import hero_transaction
+from .imported_training import hero_cap, integer, story_cap
 
 
-def train_characters(account, request, operation_id, *, free=False):
+def load_catalog(references):
+    catalog = references.optional_catalog("training_catalog.json", 1024 * 1024)
+    if catalog is None:
+        return None
+    levels, caps = catalog.get("experience_by_level"), catalog.get("caps")
+    if (
+        not isinstance(levels, list)
+        or not 2 <= len(levels) <= 1000
+        or any(not integer(v) for v in levels)
+        or levels[0] != 0
+        or any(a >= b for a, b in zip(levels, levels[1:]))
+        or not isinstance(caps, list)
+        or not 1 <= len(caps) <= 1000
+        or any(
+            not isinstance(c, dict)
+            or set(c) != {"opened_stage_id", "max_level"}
+            or not integer(c["opened_stage_id"])
+            or not integer(c["max_level"], 1, len(levels))
+            for c in caps
+        )
+    ):
+        raise ValueError("Invalid external training catalog")
+    # Only the matching installed stock tables can expand the old knight-only rule.
+    forms = references.generated_catalog("imported_training_catalog.json")
+    native_caps = bool(forms and caps == forms["caps"] and levels == forms["experience_by_level"])
+    return {"experience_by_level": levels, "caps": caps, "forms": forms, "native_caps": native_caps}
+
+
+def level_cap(policy, base_cap, hero):
+    """Return the maximum displayed level for an eligible owned form."""
+    spec = hero.get("CharacterId")
+    forms = policy["forms"]
+    if forms is None:
+        return (
+            base_cap
+            if spec in (1, 2) and not (hero.get("LimitBreaks") or hero.get("BlessLevel"))
+            else 0
+        )
+    if (
+        not integer(spec, 1)
+        or spec not in forms["character_ids"]
+        or not integer(hero.get("LimitBreaks", 0), 0, forms["max_limit_breaks"])
+        or not integer(hero.get("BlessLevel", 0), 0, forms["max_bless_level"])
+    ):
+        return 0
+    # Stock caps use the native zero-based level; older custom policies use displayed levels.
+    return min(
+        hero_cap(forms, base_cap, hero) + policy["native_caps"], len(policy["experience_by_level"])
+    )
+
+
+def train_characters(account, request, operation_id, catalog, *, free=False):
     if (
         not isinstance(request, dict)
         or set(request) != {"Experiences"}
@@ -37,16 +89,12 @@ def train_characters(account, request, operation_id, *, free=False):
         raise ValueError("Complete Inn before training characters")
     characters = {str(c["Id"]): c for c in user["Characters"]}
     changes = request["Experiences"]
-    if any(
-        key not in characters
-        or characters[key]["CharacterId"] not in (1, 2)
-        or characters[key].get("LimitBreaks", 0)
-        or characters[key].get("BlessLevel", 0)
-        for key in changes
-    ):
-        raise ValueError(
-            "Training currently supports owned knights without limit breaks or blessings"
-        )
+    base_cap = story_cap(catalog, progress)
+    if len(characters) != len(user["Characters"]) or any(key not in characters for key in changes):
+        raise ValueError("Training requires unambiguous owned characters")
+    caps = {key: level_cap(catalog, base_cap, characters[key]) for key in changes}
+    if any(not caps[key] or not integer(characters[key].get("Experience")) for key in changes):
+        raise ValueError("Training requires owned catalog heroes with valid state")
     canonical = json.dumps(changes, sort_keys=True, separators=(",", ":"))
     receipt = account.db.execute(
         "SELECT request,targets FROM character_training_requests WHERE operation_id=?",
@@ -60,36 +108,9 @@ def train_characters(account, request, operation_id, *, free=False):
             raise ValueError("Training request identity conflicts with its saved receipt")
         return {"User": user, "UserRecord": record}
 
-    catalog = account.references.json("training_catalog.json")
-    if not isinstance(catalog, dict):
-        raise ValueError("Invalid external training catalog")
-    levels, caps = catalog.get("experience_by_level"), catalog.get("caps")
-    if (
-        not isinstance(levels, list)
-        or not 2 <= len(levels) <= 1000
-        or any(type(v) is not int or not 0 <= v <= 0x7FFFFFFF for v in levels)
-        or levels[0] != 0
-        or any(a >= b for a, b in zip(levels, levels[1:]))
-        or not isinstance(caps, list)
-        or not 1 <= len(caps) <= 1000
-        or any(
-            not isinstance(c, dict)
-            or set(c) != {"opened_stage_id", "max_level"}
-            or type(c["opened_stage_id"]) is not int
-            or c["opened_stage_id"] < 0
-            or type(c["max_level"]) is not int
-            or not 1 <= c["max_level"] <= len(levels)
-            for c in caps
-        )
-    ):
-        raise ValueError("Invalid external training catalog")
-    cap = caps[0]["max_level"]
-    for row in caps[1:]:
-        if progress["StageStates"].get(str(row["opened_stage_id"]), 0) & 1:
-            cap = row["max_level"]
-    allowed_targets = set(levels[1:cap])
     targets = {key: characters[key]["Experience"] + delta for key, delta in changes.items()}
-    if any(target not in allowed_targets for target in targets.values()):
+    levels = catalog["experience_by_level"]
+    if any(target not in levels[1 : caps[key]] for key, target in targets.items()):
         # Recover older cost-only tutorial receipts and a completed request after
         # a fresh client session, but never treat a valid new level-up as a retry.
         previous = account.db.execute(
@@ -97,6 +118,7 @@ def train_characters(account, request, operation_id, *, free=False):
         ).fetchall()
         legacy = (
             changes == {"1": 37}
+            and characters["1"]["CharacterId"] in (1, 2)
             and account.db.execute(
                 "SELECT experience FROM first_knight_training WHERE character_id=1"
             ).fetchone()
@@ -125,7 +147,8 @@ def train_characters(account, request, operation_id, *, free=False):
             "INSERT INTO character_training_requests VALUES(?,?,?)",
             (operation_id, canonical, json.dumps(targets, sort_keys=True)),
         )
-        if "1" in characters and characters["1"]["Experience"] >= 37:
+        knight = characters.get("1")
+        if knight and knight["CharacterId"] in (1, 2) and knight["Experience"] >= 37:
             account.db.execute("INSERT OR IGNORE INTO first_knight_training VALUES(1,37)")
         account.db.execute(
             "UPDATE local_account SET profile=? WHERE id=1",

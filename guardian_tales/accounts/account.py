@@ -64,6 +64,7 @@ from guardian_tales.heroes.hero_equipment import change as change_hero_equipment
 from guardian_tales.heroes.hero_equipment import create_tables as create_hero_equipment_tables
 from guardian_tales.heroes.imported_training import create_tables as create_imported_training_tables
 from guardian_tales.heroes.imported_training import train as train_imported_characters
+from guardian_tales.heroes.training import load_catalog as training_catalog
 from guardian_tales.heroes.training import train_characters
 from guardian_tales.heroes.training_room import ROUTE as TRAINING_ROOM_ENTRY
 from guardian_tales.heroes.training_room import enter as enter_training_room
@@ -855,6 +856,7 @@ class AccountStore:
             and self.db.execute(
                 "SELECT 1 FROM challenge_mission_requests WHERE operation_id=?", (operation_id,)
             ).fetchone()
+            or self.references.generated_catalog("challenge_mission_catalog.json") is not None
         ):
             return claim_challenges(self, request, operation_id, all_steps)
         if (
@@ -1023,11 +1025,13 @@ class AccountStore:
         }
 
     def add_character_experience(self, request, operation_id=None, *, free=False):
-        if is_imported(self.db):
-            return train_imported_characters(self, request, operation_id)
-        if (self.references.directory / "training_catalog.json").is_file():
-            return train_characters(self, request, operation_id, free=free)
-        return self._initial_knight_training(request, free=free)
+        with hero_transaction(self.db):
+            if is_imported(self.db):
+                return train_imported_characters(self, request, operation_id)
+            catalog = training_catalog(self.references)
+            if catalog is not None:
+                return train_characters(self, request, operation_id, catalog, free=free)
+            return self._initial_knight_training(request, free=free)
 
     def _initial_knight_training(self, request, *, free=False):
         """Apply the observed post-Inn knight level 1-to-2 tutorial once.
