@@ -2,6 +2,7 @@
 """Guild meteor protocol, pickaxe economy and season isolation."""
 
 import copy
+import hashlib
 import json
 import sqlite3
 import tempfile
@@ -11,6 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from guardian_tales.accounts.snapshots import CLIENT
+from guardian_tales.client_versions import client_identity
+from guardian_tales.content.content_pack import FORMAT
 from guardian_tales.modes.guild import guild_meteor as meteor
 from guardian_tales.modes.guild import meteor_calendar
 from guardian_tales.modes.guild.guild_meteor import CATALOG, ROUTE
@@ -19,6 +22,23 @@ from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import PacketError, encode_packet
 from tests.account.test_snapshots import request, synthetic_snapshot
+
+
+def install_static_reference(directory, source, version="3.58.0"):
+    reference = directory / "reference"
+    reference.mkdir(parents=True)
+    filename = "static_data_get.bin"
+    (reference / filename).write_bytes(source)
+    manifest = {
+        "format": FORMAT,
+        "client": client_identity(version),
+        "content_id": "synthetic-guild-modes",
+        "references": {
+            filename: {"bytes": len(source), "sha256": hashlib.sha256(source).hexdigest()}
+        },
+    }
+    (directory / "content-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return reference
 
 
 class GuildMeteorTests(unittest.TestCase):
@@ -128,7 +148,10 @@ class GuildMeteorTests(unittest.TestCase):
             self.db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
         meteor.create_tables(self.db)
         content = {
-            "Seasons": [{"Id": i, "Meteors": [1, 2], "MeteorMissions": [501, 502]} for i in (7, 8)],
+            "Seasons": [
+                {"Id": i, "SeasonId": 100 + i, "Meteors": [1, 2], "MeteorMissions": [501, 502]}
+                for i in (7, 8)
+            ],
             "Missions": [
                 {"Id": i, "GroupId": i, "Type": typ, "ResetType": "Daily", "PickAxe": 1, "Value": 1}
                 for i, typ in [(501, "GuildAttendance"), (502, "ReceiveGift")]
@@ -139,13 +162,38 @@ class GuildMeteorTests(unittest.TestCase):
             "PickRewards": [{"Rewards": [{"ItemId": 70001, "Amount": 7}]}],
         }
         parts = []
-        for name, value in (("guildmeteor", content), ("items", [{"Id": 70001, "Type": "goods"}])):
+        calendar = {
+            "EventPeriod": [
+                {"Id": 100 + row["id"], "From": {"KakaoGlobal": row["from"]}}
+                for row in self.catalog["seasons"]
+            ]
+        }
+        for name, value in (
+            ("guildmeteor", content),
+            ("seasondate", calendar),
+            ("items", [{"Id": 70001, "Type": "goods"}]),
+        ):
             value = json.dumps(value)
             parts.extend((name, value, "1", digest(value.encode())))
         (self.root / "static_data_get.bin").write_bytes(
             compress(("\n".join(parts) + "\n").encode())
         )
         return self.store.account
+
+    def test_installed_tables_support_excavation_without_meteor_catalog(self):
+        self.install_actions()
+        reference = install_static_reference(
+            self.root / "installed", (self.root / "static_data_get.bin").read_bytes()
+        )
+        account = GuestStore(self.db, reference).account
+        self.assertEqual(meteor.current_season(account.references, self.now), 7)
+        missions = meteor.attendance(account)["UserMission"]["Event"]
+        self.assertEqual(missions["501"]["Value"], 1)
+        claim = meteor.handle(account, meteor.CLAIM, {"missionIds": [501]}, "check-in")
+        self.assertEqual(claim["UserRaid"]["PickAxeCount"], 1)
+        swing = meteor.handle(account, meteor.EXCAVATE, {"MeteorId": 1, "Power": 120}, "swing")
+        self.assertEqual(swing["GuildRaid"]["MeteorStatus"][0]["RemainGauge"], 30)
+        self.assertFalse((reference / CATALOG).exists())
 
     def test_attendance_claim_and_excavation_survive_retries_and_refresh(self):
         account = self.install_actions()

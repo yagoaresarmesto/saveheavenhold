@@ -17,6 +17,7 @@ from guardian_tales.content.reference import ReferenceData
 from guardian_tales.modes.guild import guild_raid, raid_custom, raid_panel, raid_static
 from guardian_tales.runtime.service_control import active_services, directory, register
 from guardian_tales.web_panel.artwork import BOSSES, UI, frame_png
+from guardian_tales.web_panel.raid.adapter import map_image
 from tests.guild.test_guild_raid import synthetic_catalog, synthetic_static
 
 
@@ -61,6 +62,18 @@ class RaidPanelTests(unittest.TestCase):
         self.server.start()
         self.addCleanup(self.server.stop)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
+
+    def test_map_prefers_original_then_installed_raid_background(self):
+        refs = ReferenceData(self.root / "reference")
+        original = map_image(refs)
+        original.parent.mkdir(parents=True)
+        (original.parent / "v3.58_raid_banner_48.png").touch()
+        self.assertFalse(map_image(refs).is_file())
+        available = original.parent / "v2.34_raid_bg_32.png"
+        available.touch()
+        self.assertEqual(map_image(refs), available)
+        original.touch()
+        self.assertEqual(map_image(refs), original)
 
     def call(self, path="/api/raid", body=None, **headers):
         method = "GET" if body is None else "POST"

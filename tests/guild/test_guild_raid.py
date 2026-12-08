@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from guardian_tales.accounts.snapshots import CLIENT
+from guardian_tales.content.reference import ReferenceData
 from guardian_tales.modes.guild.guild_raid import (
     ABANDON_STAGE,
     BATTLE_INFOS,
@@ -41,6 +42,7 @@ from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, PacketError, encode_packet
 from tests.account.test_snapshots import request, synthetic_snapshot
+from tests.guild.test_guild_meteor import install_static_reference
 
 
 def synthetic_catalog():
@@ -76,7 +78,17 @@ def synthetic_catalog():
 
 
 def synthetic_static(catalog):
-    raid = {"Seasons": [], "Boss": [], "BossDetails": []}
+    raid = {
+        "Seasons": [],
+        "Boss": [],
+        "BossDetails": [],
+        "Constants": {
+            "PlayCount": catalog["daily_entries"],
+            "MaxRetryCount": catalog["max_retry"],
+            "PlayTime": catalog["play_time_ms"],
+        },
+        "Round": [],
+    }
     dates = []
     for season in catalog["seasons"]:
         date_id = 5400000 + season["season_id"]
@@ -88,6 +100,17 @@ def synthetic_static(catalog):
                 "RoundSet": season["round_set"],
             }
         )
+        if not any(row["SetId"] == season["round_set"] for row in raid["Round"]):
+            first = season["first_round"]
+            raid["Round"].append(
+                {
+                    "SetId": season["round_set"],
+                    "Round": first["number"],
+                    "Score": first["score"],
+                    "BuffLevel": first["buff_level"],
+                    "BossHpBar": first["boss_hp_bar"],
+                }
+            )
         for boss in season["bosses"]:
             raid["Boss"].append(
                 {"SetId": season["boss_set"], "Slot": boss["slot"], "Id": boss["id"]}
@@ -363,6 +386,18 @@ class GuildRaidTests(unittest.TestCase):
         self.assertEqual(selected_season(self.references)["season_id"], 1)
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             main(["set", "3", "--reference-dir", str(self.root)])
+
+    def test_missing_raid_catalog_uses_generated_seasons_and_preserves_explicit_policy(self):
+        path = install_static_reference(self.root / "installed", synthetic_static(self.catalog))
+        references = ReferenceData(path)
+        season = selected_season(references)
+        self.assertEqual(season["season_id"], 2)
+        self.assertEqual(season["bosses"], self.catalog["seasons"][1]["bosses"])
+        self.assertFalse((path / CATALOG).exists())
+        invalid = dict(self.catalog, client=references.client, fresh_local=False)
+        (path / CATALOG).write_text(json.dumps(invalid))
+        with self.assertRaisesRegex(ValueError, "Invalid local raid season policy"):
+            load_catalog(references)
 
     def test_rankings_require_authentication_exact_integer_season_and_valid_local_membership(self):
         for route in (GUILD_RANKINGS, MEMBER_RANKINGS):

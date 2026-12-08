@@ -41,10 +41,15 @@ def backdrop_jpeg(references):
 
 def state(references):
     catalog = punchking.load_catalog(references)
-    selection = punchking_static.load_selection(references)
+    try:
+        selection = punchking_static.load_selection(references)
+        active = {"variant": selection["variant"], "day": selection["day"]} if selection else None
+    except punchking_static.ArenaSelectionChanged:
+        selection = punchking_static.load_selection(references, resolve_variant=False)
+        active = None
     return {
         "variants": sorted(catalog["variants"], key=lambda variant: variant["id"]),
-        "active": {"variant": selection["variant"], "day": selection["day"]} if selection else None,
+        "active": active,
         "revision": selection["static_data_revision"] if selection else 0,
         "hasArt": arena_image(references).is_file(),
         "hasBackdrop": arena_backdrop(references).is_file() and find_spec("PIL") is not None,

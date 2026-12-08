@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import re
 from functools import lru_cache
 
 from guardian_tales.modes.guild import guild_raid, raid_custom, raid_static
@@ -52,7 +53,18 @@ def season_view(season, elements):
 
 
 def map_image(references):
-    return references.directory.parent / "resources/files/media/guildraid/raid_bg_02.png"
+    directory = references.directory.parent / "resources/files/media/guildraid"
+    original = directory / "raid_bg_02.png"
+    if original.is_file():
+        return original
+    for path in sorted(directory.glob("*raid_bg_*.png")):
+        if (
+            re.fullmatch(r"(?:v\d+\.\d+_)?raid_bg_\d+\.png", path.name)
+            and not path.is_symlink()
+            and path.is_file()
+        ):
+            return path
+    return original
 
 
 def state(references):

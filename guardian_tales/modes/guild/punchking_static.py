@@ -8,13 +8,14 @@ import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime
+from functools import lru_cache
 
 from guardian_tales.runtime.packet_reader import MAX_PACKET
 from guardian_tales.runtime.state_lock import StateLock
 
 from .guild_raid import SELECTION_LOCK
 from .guild_raid import load_selection as raid_selection
-from .punchking import SELECTION, integer, load_catalog, utc_now, window
+from .punchking import CATALOG, SELECTION, integer, load_catalog, utc_now, window
 from .raid_static import (
     MANIFEST_KEYS,
     atomic_replace,
@@ -47,7 +48,7 @@ def raid_digest(references):
     return value.get("static_data_sha256") if value else None
 
 
-def load_selection(references):
+def load_selection(references, *, resolve_variant=True):
     path = references.directory / SELECTION
     if not path.exists():
         return None
@@ -56,8 +57,9 @@ def load_selection(references):
     value = references.json(SELECTION)
     if (
         not isinstance(value, dict)
-        or set(value)
+        or set(value) - {"calendar_id"}
         != {"client", "variant", "day", "content_date", "period", "raid_sha256"} | MANIFEST_KEYS
+        or ("calendar_id" in value and not integer(value["calendar_id"], 5300001, 5300999))
         or value["client"] != references.client
         or not integer(value["variant"], 1, 3)
         or not integer(value["day"], 1, 7)
@@ -75,11 +77,53 @@ def load_selection(references):
     ):
         raise ValueError("Invalid composed raid digest")
     validate_manifest(value)
+    if resolve_variant and (
+        "calendar_id" in value or not (references.directory / CATALOG).is_file()
+    ):
+        variants = load_catalog(references)["variants"]
+        calendar = value.get("calendar_id")
+        if calendar is None:
+            path = (
+                references.directory / f"guild_punchking_static_{value['static_data_sha256']}.bin"
+            )
+            try:
+                calendar = prepared_calendar(
+                    path,
+                    path.stat().st_mtime_ns,
+                    value["static_data_sha256"],
+                    value["period"]["from"],
+                    value["period"]["to"],
+                )
+            except (OSError, ValueError, KeyError) as error:
+                raise ArenaSelectionChanged(
+                    "Reapply a Dungeon Kingdom Arena variant and day with dka-season set"
+                ) from error
+        match = next((v for v in variants if v["calendar_id"] == calendar), None)
+        if match is None:
+            raise ArenaSelectionChanged(
+                "The selected arena season is unavailable; reapply a variant with dka-season set"
+            )
+        value["variant"] = match["id"]
     return value
 
 
 class ArenaSelectionChanged(ValueError):
     """The requested arena selection can no longer be applied to this revision."""
+
+
+@lru_cache(maxsize=2)
+def prepared_calendar(path, stamp, sha256, start, stop):
+    """Recover the native calendar ID from a pre-upgrade selection's verified body."""
+    entries = records(decode(read_prepared(path, sha256)))[1]
+    dates = json.loads(entries["seasondate"][1])["EventPeriod"]
+    matches = [
+        row["Id"]
+        for row in dates
+        if integer(row["Id"], 5300001, 5300999)
+        and row["From"].get("KakaoGlobal") == start
+        and row["To"].get("KakaoGlobal") == stop
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 @contextmanager
@@ -100,7 +144,7 @@ def selection_lock(references):
 
 def select(references, variant_id, day, now=None, *, expected_revision=None):
     with selection_lock(references):
-        previous = load_selection(references)
+        previous = load_selection(references, resolve_variant=False)
         if expected_revision is not None and expected_revision != (previous or {}).get(
             "static_data_revision", 0
         ):
@@ -190,6 +234,7 @@ def publish_selection(references, variant_id, day, now, previous):
     value = {
         "client": references.client,
         "variant": variant_id,
+        "calendar_id": variant["calendar_id"],
         "day": day,
         "content_date": content_date,
         "period": period,
@@ -237,9 +282,13 @@ def bootstrap_override(references, filename, request):
             }
         ).encode()
     path = references.directory / f"guild_punchking_static_{selection['static_data_sha256']}.bin"
+    return read_prepared(path, selection["static_data_sha256"])
+
+
+def read_prepared(path, sha256):
     if not path.is_file() or not 5 <= path.stat().st_size <= MAX_PACKET:
         raise ValueError("Prepared arena static tables are missing; run dka-season set again")
     body = path.read_bytes()
-    if hashlib.sha256(body).hexdigest() != selection["static_data_sha256"]:
+    if hashlib.sha256(body).hexdigest() != sha256:
         raise ValueError("Prepared arena static checksum mismatch")
     return body

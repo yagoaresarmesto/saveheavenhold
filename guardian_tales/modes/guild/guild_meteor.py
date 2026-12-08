@@ -24,11 +24,12 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
-def load_catalog(references):
-    path = references.directory / CATALOG
-    if not path.is_file() or path.stat().st_size > 65536:
-        raise ValueError("Meteor entry requires a matching external season catalog")
-    value = references.json(CATALOG)
+def load_catalog(references, *, required=True):
+    value = references.optional_catalog(CATALOG, 65536)
+    if value is None:
+        if required:
+            raise ValueError("Meteor entry requires a matching external season catalog")
+        return []
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "fresh_local", "seasons"}
@@ -96,13 +97,16 @@ def rules(account):
     return _load_rules(path, stat.st_mtime_ns, stat.st_size)
 
 
-def current_season(references, now):
+def current_season(references, now, *, required=True):
     from .meteor_calendar import active
 
+    dates = load_catalog(references, required=required)
+    if not dates:
+        return None
     local = active(references, now)
     if local is not None:
         return local
-    return next((sid for stamp, sid in reversed(load_catalog(references)) if stamp <= now), None)
+    return next((sid for stamp, sid in reversed(dates) if stamp <= now), None)
 
 
 def view(account):
@@ -192,12 +196,12 @@ def _expiry(counter):
 def attendance(account):
     """Credit the current meteor attendance mission after a successful guild check-in."""
     directory = account.references.directory
-    if not (directory / CATALOG).is_file() or not (directory / "static_data_get.bin").is_file():
+    if not (directory / "static_data_get.bin").is_file():
         return {}
     if account.needs_prologue() or own_guild(account, None)["Guild"] is None:
         return {}
     now = utc_now()
-    season_id = current_season(account.references, now)
+    season_id = current_season(account.references, now, required=False)
     if season_id is None:
         return {}
     config = rules(account)

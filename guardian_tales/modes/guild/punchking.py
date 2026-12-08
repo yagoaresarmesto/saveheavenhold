@@ -44,10 +44,9 @@ def create_tables(db):
 
 
 def load_catalog(references):
-    path = references.directory / CATALOG
-    if not path.is_file() or path.stat().st_size > 65536:
+    value = references.optional_catalog(CATALOG, 65536)
+    if value is None:
         raise ValueError("Dungeon Kingdom Arena requires a matching external practice catalog")
-    value = references.json(CATALOG)
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "practice_only", "variants"}

@@ -34,7 +34,9 @@ from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, PacketError, encode_packet
 from guardian_tales.runtime.state_lock import StateLock
+from guardian_tales.web_panel.dka import adapter
 from tests.account.test_snapshots import synthetic_snapshot
+from tests.guild.test_guild_meteor import install_static_reference
 from tests.guild.test_guild_raid import synthetic_catalog, synthetic_static
 
 
@@ -187,6 +189,44 @@ class PunchkingTests(unittest.TestCase):
         with self.assertRaises(PacketError):
             self.call(route, body, sequence)
         self.assertEqual(list(self.db.iterdump()), before)
+
+    def test_installed_tables_support_practice_without_dka_catalog(self):
+        reference = install_static_reference(self.root / "installed", self.original)
+        account = GuestStore(self.db, reference).account
+        refs = account.references
+        self.assertEqual(
+            [v["season_id"] for v in punchking.load_catalog(refs)["variants"]], [3, 2, 1]
+        )
+        selected = select(refs, 1, 2)
+        check = json.loads(bootstrap_override(refs, "static_data_check.bin", {}))
+        self.assertEqual(check["Checksum"], selected["static_data_checksum"])
+        entry = punchking.handle(account, ENTRY, {"IsPartial": False}, None)
+        self.assertEqual(entry["GuildRaid"]["PunchKingSeasonId"], 3)
+        self.assertFalse((reference / CATALOG).exists())
+
+    def test_missing_custom_catalog_keeps_the_published_arena_season(self):
+        reference = install_static_reference(self.root / "installed", self.original)
+        account = GuestStore(self.db, reference).account
+        refs = account.references
+        (reference / CATALOG).write_text(json.dumps(dict(self.catalog, client=refs.client)))
+        selected = select(refs, 1, 2)
+        (reference / CATALOG).unlink()
+        self.assertEqual(adapter.state(refs)["active"], {"variant": 3, "day": 2})
+        # Older manifests only recorded the rotation's ordinal. Its published
+        # calendar still identifies the native season when the ordinal changes.
+        del selected["calendar_id"]
+        (reference / SELECTION).write_text(json.dumps(selected))
+        self.assertEqual(adapter.state(refs)["active"], {"variant": 3, "day": 2})
+        self.assertEqual(punchking.selected(refs)[1]["season_id"], 1)
+        check = json.loads(bootstrap_override(refs, "static_data_check.bin", {}))
+        self.assertEqual(check["Checksum"], selected["static_data_checksum"])
+        (reference / f"guild_punchking_static_{selected['static_data_sha256']}.bin").unlink()
+        panel = adapter.state(refs)
+        self.assertIsNone(panel["active"])
+        with self.assertRaisesRegex(ValueError, "dka-season set"):
+            bootstrap_override(refs, "static_data_get.bin", {})
+        adapter.apply(refs, {"variant": 2, "day": 3, "revision": panel["revision"]})
+        self.assertEqual(punchking.selected(refs)[1]["season_id"], 2)
 
     def test_calendar_bests_daily_coin_message_point_rewards_and_exchange(self):
         (self.root / punchking.SELECTION).unlink()

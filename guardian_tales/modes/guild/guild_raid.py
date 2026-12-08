@@ -47,10 +47,12 @@ def integer(value, minimum=1):
 
 
 def load_catalog(references):
-    path = references.directory / CATALOG
-    if not path.is_file() or path.stat().st_size > 256 * 1024:
-        raise ValueError("Local raid entry requires an explicit matching season catalog")
-    value = references.json(CATALOG)
+    value = references.optional_catalog(CATALOG, 256 * 1024)
+    if value is None:
+        raise ValueError(
+            f"Raid requires {CATALOG} or the installed Raid tables in {references.directory}. "
+            "Use the same imported reference directory as the backend."
+        )
     if (
         not isinstance(value, dict)
         or set(value)
