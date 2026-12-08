@@ -134,6 +134,6 @@ validation are not recoverable merely from route names. Local replacements need
 explicitly documented behavior when the original rules are unavailable.
 
 Additional profiles, save-slot administration and migrations of the current
-laboratory save remain deferred at the user's request. This inventory introduces
+laboratory save remain deferred. This inventory introduces
 none of those changes. Future work can proceed in focused commits and isolated
 tests while the verified runtime remains available for the next play session.

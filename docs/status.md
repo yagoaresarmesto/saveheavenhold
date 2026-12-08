@@ -320,8 +320,7 @@ The next run records Rest at shelter 152, successful return to the map and a
 completed boss at node 160. Four battles and one shelter visit are retained.
 This observes the shelter entry/action/navigation flow, without a separate owner
 confirmation of reopen persistence or revive/purify. The first-floor transition
-and missing artifact rewards remain separate unfinished mechanics; the owner
-asked to fix Finish Challenge first.
+and missing artifact rewards remain separate unfinished mechanics.
 
 Its captured `/kamazonland/conclude` body is `{"keepingArtifactId":null}`.
 Native sender/coroutine inspection confirms that field's spelling and the
@@ -1028,15 +1027,13 @@ private preparations verified hours 24/0/12 with only the expected War constant
 change, and all 40 unmarked map/detail reads passed on read-only SQLite with zero
 writes and unchanged profile/source/active selector. Native inspection found a
 separate local Multi practice entry path. After the prep/unmarked command and
-full restart the user reported it works well and prefers it for testing attacks.
+full restart the tester confirmed that attack practice worked.
 Read-only native inspection confirmed phase 3, start hour 24, IsBattleRound false,
 no marked/captured castle and retained zero participation counts, with no pending
 API. Individual practice outcomes for all 40 castles were not separately recorded.
-The user requested this attack command be marked important; the README and War
-guide now highlight it as the recommended siege-practice path. The user also
-confirmed `multi-defense --round prep --defend-castle 21` works in practice after
-restart, and requested it be highlighted too. Both commands now have important
-callouts in the README and guide. Defense retains the selected-castle requirement;
+The tester also confirmed that `multi-defense --round prep --defend-castle 21`
+worked for defense practice after restart. The README and War guide recommend
+both practice commands. Defense retains the selected-castle requirement;
 individual practice outcomes for every defense castle were not separately listed.
 
 Two guild-attendance regressions cover the explicitly requested empty-reward
@@ -2212,8 +2209,8 @@ unsupported. All 202 tests and Black/Ruff checks pass; deployment preserved the
 complete profile with four Festival points. The APK retried successfully: one
 receipt saved, points became three and three item-110009 tickets were delivered.
 
-The user then requested one million Festival points. The new season-bound
-administrative command changed season 41 from 3 to 1,000,003 points while the
+The season-bound administrative command credited one million Festival points,
+changing season 41 from 3 to 1,000,003 points while the
 backend was stopped. A normalized full-profile digest verified that only
 `UserFestivalPass.Point` and its revision changed. The user confirmed the million
 balance in the APK. The first free pass reward now replays its original receipt
@@ -2400,13 +2397,11 @@ in [GitHub Actions](https://github.com/yagoaresarmesto/saveheavenhold/actions/wo
 ## Fresh PyCharm setup and public client bridge
 
 A new clone under PyCharm used a project-local Python 3.11.9 environment and
-the user's fresh public Release downloads. Import passed for 15,915 resource
+the public release downloads. Import passed for 15,915 resource
 files and 19 references. The host backend health and the separate CDN's index
-delivery passed. Norton initially substituted its own TLS certificate; after
-the user temporarily disabled HTTPS scanning, the normal verified protocol
-probe passed with TLS 1.3 and three Pongs. The received certificate then matched
-the generated certificate exactly. The local website-exclusion form rejected
-`https://localhost`, so no working Norton local exclusion is claimed.
+delivery passed. HTTPS inspection initially replaced the server certificate.
+Once the probe reached the backend directly, the received certificate matched
+the generated certificate and the TLS 1.3 probe returned three Pongs.
 
 The source now includes a separate client-hostname certificate generator and an
 experimental reversible MuMu Android 12 bridge, documented in the
@@ -2614,8 +2609,8 @@ their clocks, and left unrelated fields intact without writing the saved account
 The APK collection succeeded; saved gold and both revisions matched its receipt,
 the gold clock advanced, full soul-point clocks were retained, and unrelated
 profile/village data and prior receipts were unchanged. The next error was
-`/lobby-village/harvest-basecamp`. The owner then requested a fixed reward and
-selected **100 million mastery points per eligible collection**.
+`/lobby-village/harvest-basecamp`. The debug policy granted a fixed reward of
+**100 million mastery points per eligible collection**.
 
 The original experiment used an explicit debug catalog and the producing
 upgraded camp's own clock, with the native 60-second minimum. The mastery balance,

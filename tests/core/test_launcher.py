@@ -49,9 +49,10 @@ class LauncherViewTests(unittest.TestCase):
         )
         ui.session.state.mkdir()
         (ui.session.state / "server.sqlite3").touch()
-        target = (2, "Local_GT")
-        ui.choices["MuMu 2 · Local_GT"] = target
-        ui.target.set("MuMu 2 · Local_GT")
+        target = (7, "Test Instance")
+        label = f"MuMu {target[0]} · {target[1]}"
+        ui.choices[label] = target
+        ui.target.set(label)
         ui.settings["confirmed"] = list(target)
         ui.render()
         return ui, target
@@ -73,7 +74,7 @@ class LauncherViewTests(unittest.TestCase):
             ui.start_button.invoke()
             ui.poll()
             confirm.assert_called_once()
-            for detail in ("Local_GT", "3.57.0", "3.58.0"):
+            for detail in (target[1], "3.57.0", "3.58.0"):
                 self.assertIn(detail, confirm.call_args.args[1])
             self.assertEqual(start.call_count, 1)
             install.assert_not_called()

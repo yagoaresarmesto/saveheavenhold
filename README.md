@@ -204,7 +204,7 @@ On Apple Silicon, the [Guardian Tales - Local Launcher for macOS](experiments/ma
 | Orbital preset creation/application | Two APK creations persisted; current state matches save/delete history and selections |
 | Preset response performance | Compact selection resources avoid resending heroes/inventory; cloned-account responses shrink by 97–99.9%; APK latency check pending |
 | Village resource collection | APK gold collection verified; full soul points retained; saved clocks and retry receipts |
-| Guardian base-camp debug collection | Opt-in fixed mastery-point reward; four APK collections credited the requested 100 million each |
+| Guardian base-camp debug collection | Opt-in fixed mastery-point reward; four APK collections credited 100 million points each |
 | Princess gift | No-reward mock; one APK acknowledgment saved its timer/revision with other village fields preserved |
 | Regenerating village obstacle | Explicit no-reward/no-payment mock restarts the configured machine's regeneration; APK retry pending |
 | Free equipment enhancement | Opt-in experience from owned hammers; three APK upgrades saved with all hammer stacks retained; validated engraving bonus supported |

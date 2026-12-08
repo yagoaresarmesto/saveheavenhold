@@ -293,7 +293,7 @@ precomputed local reward notice rather than sale-specific response fields.
 Native `User.ParseItems` replaces supplied inventory lists, allowing depleted
 rows to disappear through the shared resource handler.
 
-The user's requested local policy removes sold quantities with **zero gold**.
+The local policy removes sold quantities with **zero gold**.
 It supports bounded batches across owned inventories, rejects insufficient,
 locked, equipment-costume selected, preset-referenced, training-assigned or
 socketed targets as a whole, and preserves all unrelated account fields.
@@ -334,7 +334,7 @@ with two owned, unlocked rarity-4 equipment inventory IDs. Native
 callback reads no extraction-specific response values and constructs its Magic
 Metal reward notice from local precomputed data.
 
-The explicit user-requested local policy removes the selected equipment but
+The local policy removes the selected equipment but
 grants **zero Magic Metal or other resources**. It reuses the guarded atomic
 sale removal path, adding owned single-row equipment and rarity-4 eligibility
 from the existing matching enhancement catalog. Locked, equipment-costume
@@ -571,8 +571,8 @@ Other empty social/catalog scaffolding still has the limitations documented in
 [status](status.md). Health exposes `imported_account: true` and lists the enabled
 mutation routes in `imported_account_mutation_routes`.
 
-Account nickname changes are also enabled through `/user/change-name`, with the
-owner-requested free/no-word-filter policy. Only the account name and existing
+The local `/user/change-name` route allows free nickname changes without word
+filtering. Only the account name and existing
 owned guild-member name, their revisions and the retry receipt change. No paid
 or free gems, spending counters, inventory, progress, imported source or preserved
 startup reads are modified. The exact pending request passed on an in-memory
@@ -1279,11 +1279,8 @@ distinction between normal guardian-point asset 70013 and mastery asset 70033.
 The response uses current `User`, current `UserLobbyVillage` and `AddedItems`
 notices. No original official base-camp response was captured.
 
-During investigation the owner explicitly requested 100 million points in each
-collection, then selected **mastery points** after clarifying the two balances.
-The original contract was therefore an opt-in fixed debug reward, not ordinary
-camp production. A separate external catalog selects upgraded camp specs, the
-minimum interval and the fixed mastery amount. The prepared policy granted exactly
+The original implementation used an opt-in fixed **mastery point** reward.
+A separate external catalog selects upgraded camp specs, the minimum interval and the fixed mastery amount. The prepared policy granted exactly
 100,000,000 to existing asset 70033 for each eligible new collection.
 
 The handler requires a preserved village, a nonnegative saved mastery level and one
@@ -1465,9 +1462,9 @@ covers those purchase fields rather than unrelated subsequent village actions.
 
 ## Princess gift without rewards
 
-The next unsupported request was `/lobby-village/receive-gift`. The owner explicitly
-preferred no reward. The matching native builder sends no parameters. Its success
-callback checks for `AddedItems`; when the key is absent it skips reward parsing
+The next unsupported request was `/lobby-village/receive-gift`. The initial
+local policy granted no reward. The matching native builder sends no parameters.
+Its success callback checks for `AddedItems`; when the key is absent it skips reward parsing
 and the reward notice, then invokes the completion action. The saved village uses
 `NextGiftTime` to gate the present. No original official gift response was captured.
 
@@ -1496,8 +1493,8 @@ comparison.
 
 ## Regenerating vending machine without rewards
 
-The next unsupported request was `/lobby-village/remove-obstacle`, and the owner
-again preferred an empty reward. Its native builder sends lower-case `buildingId`.
+The next unsupported request was `/lobby-village/remove-obstacle`. The initial
+local policy granted no reward. Its native builder sends lower-case `buildingId`.
 The removal coroutine checks optional `AddedItems`/`AddedCharacters`; absent keys
 skip reward branches while the normal removal/refresh path continues. The matching
 public table identifies the saved obstacle as the regenerating vending machine,
@@ -1529,8 +1526,8 @@ and reconnect.
 
 ## Free equipment experience from owned hammers
 
-The next APK failure was the unsupported `/item/enhance-weapon` route. The owner
-requested an actual improvement without spending anything. The matching native
+The next APK failure was the unsupported `/item/enhance-weapon` route. The local
+policy upgrades the weapon without consuming resources. The matching native
 `SendEnhanceWeapon` builder sends exactly `TargetWeaponId`, `SourceItems` and
 `discountBuff`. Its success callback consumes the global account update and
 requests the existing training-mission check; no special reward payload was
@@ -1573,8 +1570,8 @@ synthetic tests.
 
 ## Free equipment limit breaks using hammers
 
-The next unsupported route was `/item/limitbreak-weapon/v2`. The owner requested
-a mock retaining the hammers. Its matching native `SendLimitBreakWeapon` builder
+The next unsupported route was `/item/limitbreak-weapon/v2`. The local mock
+preserves the hammers. Its matching native `SendLimitBreakWeapon` builder
 sends `TargetWeaponId`, `SourceItems` and `discountBuff`. Native
 `ForgeLimitBreak.GetAddLimitBreakCount` adds stack quantities, while its hammer
 filter compares material rarity with the target weapon's origin rarity. The
@@ -1611,8 +1608,8 @@ apart from user revision match the private pre-mock baseline.
 
 ## Free equipment option-value proposals
 
-The next unsupported APK request was `/item/change-options`, and the owner asked
-to retain option stones. Native `SendChangeItemOptions` sends exactly `ItemId`;
+The next unsupported APK request was `/item/change-options`. The local policy
+preserves option stones. Native `SendChangeItemOptions` sends exactly `ItemId`;
 the forge and retry callbacks read `NewOptions` as `OptionId`/`Level` pairs. The
 popup separately calls `SendApplyItemOptions` with `ItemId` and Boolean `Apply`,
 using false for keeping old values and true for applying new values. No original
@@ -1659,8 +1656,8 @@ retained by this handler as described below.
 
 ## Free first engraving with a retained hammer
 
-The next unsupported APK route was `/item/engrave-weapon`; the owner explicitly
-requested retaining the hammer. Native `SendEngraveWeapon` sends exactly
+The next unsupported APK route was `/item/engrave-weapon`. The local policy
+preserves the hammer. Native `SendEngraveWeapon` sends exactly
 `TargetWeaponId` and `MaterialWeaponId`. The matching `Weapon.Apply` reads
 `EngraveOptions` as option-ID/level pairs and derives fixed engraving options from
 the public weapon spec. Its success callback can read optional returned items;
@@ -1704,9 +1701,9 @@ edits and other profile fields are outside this live comparison.
 
 ## Free ordinary option locking and unlocking
 
-The next unsupported APK route was `/item/change-lock-options`; the owner
-requested retaining its stones. Matching native `SendChangeLockItemOptions`
-sends `ItemId`, `OptionIds` and Boolean `DoLock`. Separate native lock/unlock
+The next unsupported APK route was `/item/change-lock-options`. The local policy
+preserves the stones used for locking options. The native
+`SendChangeLockItemOptions` sends `ItemId`, `OptionIds` and Boolean `DoLock`. Separate native lock/unlock
 coroutines use that route and refresh their UI from the updated user state;
 no additional response payload was identified. The pending request selected one
 existing option on an owned accessory. No official response was captured.
@@ -1742,9 +1739,9 @@ baseline. Other later equipment changes are outside this live comparison.
 
 ## Free relic option changes by source group
 
-The next unsupported APK request was `/item/change-relic-options/v2`; the owner
-asked to retain its different payment resource. Native `SendChangeRelicOptions`
-sends `ItemId` and `OptionType`; its callbacks read `NewRelicOptions` rows with
+The next unsupported APK request was `/item/change-relic-options/v2`. The local
+policy preserves the resource used for relic option changes. The native
+`SendChangeRelicOptions` sends `ItemId` and `OptionType`; its callbacks read `NewRelicOptions` rows with
 `OptionId`, `Level` and `OptionSource`. Native main/sub accessors filter sources
 1 and 2 respectively, and separate callers request those option types. Native
 `SendApplyRelicOptions` sends `ItemId` and Boolean `Apply`. No official response
@@ -1802,10 +1799,9 @@ response was captured.
 The authenticated handler accepts configured floors through the absolute saved
 floor plus one, including lower floors. Non-clear exits acknowledge with `{}`
 without changing any table, profile field, attempt record or reward. Victory
-requests require a separate explicit no-reward policy. The owner requested that
-victories save their cleared floor while delivering no rewards. The local policy
-trusts the authenticated client report, records only a newly highest floor and
-increments `UserProgress.Cas`; it does not validate combat outcomes. Older/equal
+requests require a separate policy that saves the cleared floor without issuing
+rewards. The local policy trusts the authenticated client report, records only
+a new highest floor and increments `UserProgress.Cas`; it does not validate combat outcomes. Older/equal
 clears preserve the existing signed floor/revision. A new highest floor is stored
 positively; legacy formation and all other tower fields remain intact.
 
@@ -2382,9 +2378,8 @@ zero body bytes. `SendRecommendFriend` is parameterless; its caller is
 as `List<FriendInfo>` into the client's recent/recommendation list and records
 the refresh time locally.
 
-The user explicitly chose an empty local view. Authenticated parameterless
-requests now return `{"RecommendInfos":[]}`. The response includes no profile
-resource or peer data. It leaves saved `UserFriend` settings, friend/request
+Authenticated parameterless requests now return `{"RecommendInfos":[]}`. The
+response includes no profile resource or peer data. It leaves saved `UserFriend` settings, friend/request
 counts, pending gifts, dates and revision unchanged, and performs no migration,
 gift collection, invitation or friendship mutation. The existing friend-entry
 response remains `FriendInfos={}` and `IsMigrated=false`. Other-player lookup,
@@ -2404,8 +2399,8 @@ The next rejected call was `/user/add-character-experience`. Its native request
 contains `Experiences`, mapping owned row IDs to positive XP deltas. The imported
 mutation guard had blocked the route, and the existing training implementation
 only admitted knights without breaks or blessings. The pending request targets
-an owned non-knight with five breaks and blessing level three. The user chose
-normal saved hero growth without consuming shared experience.
+an owned non-knight with five breaks and blessing level three. The local policy
+saves normal hero growth without consuming shared experience.
 
 Native `CharacterInfo.RawMaxLevel` adds story level, limit-break and blessing
 coefficients and a myth bonus. `GetAddedCoefLevel` uses public constants 3, 5 and
@@ -2528,8 +2523,8 @@ backend reload, reconnect and the user's retry.
 ## Dungeon Kingdom Arena rotations and days
 
 The failing guild mode was `/guild-punchking/enter`, not PvP Arena or Conquest.
-Read-only native inspection confirmed `IsPartial: bool`. The user requested all
-three DKA rotations selectable by command, and an independent choice of day/slime
+Read-only native inspection confirmed `IsPartial: bool`. The command allows
+selection of any of the three DKA rotations and an independent choice of day/slime
 1–7. The matching public table has 37 historical seasons; its recent seasons
 repeat three seven-monster patterns. Native weakness orders begin respectively
 Down/Injury/Airborne, Injury/Airborne/Down and Airborne/Down/Injury. All use the
@@ -2633,9 +2628,8 @@ claim/reward rendering remains pending backend reload, reconnect and retry.
 
 The next unsupported route was `/item/decompose-jewel`. Its captured request had
 exactly `Jewels`, mapping three owned stack inventory IDs to selected quantities.
-The owner requested that decomposition preserve the jewels, including types
-beyond the currently selected ones. The explicit local mock now grants the
-matching powder reward while retaining every source stack.
+The local mock grants the matching powder reward and preserves every source
+stack for all jewel types.
 
 Matching native `ApiConnection.SendDecomposeJewel` establishes the request shape.
 `Jewel.get_Grade` and `InlaidData.GetJewelDecompositionDrop` use the public jewel
@@ -2677,8 +2671,8 @@ retained quantities remain pending backend reload, reconnect and retry.
 The next unsupported request was `/item/upgrade-jewel-from-relic`, with exactly
 `RelicId`, `SlotIndex` and `UseJewelPowder`. It selected an owned locked relic's
 socket, with a grade-19 jewel and a nominal powder amount below the native
-full-success requirement. The owner requested no resource consumption and
-guaranteed success regardless of the selected percentage.
+full-success requirement. The local policy guarantees success at any selected
+percentage and consumes no resources.
 
 Matching native `ApiConnection.SendUpgradeJewelFromRelic` and
 `SendUpgradeJewel` establish the socket and loose-stack request shapes. The
@@ -2797,8 +2791,8 @@ This section records the earlier mock.
 [Daily Login and Guild Attendance](reference-data.md#daily-login-and-guild-attendance)
 
 The next unsupported and pending request was
-`/guild/claim-guild-daily-attendance`. The user explicitly requested an empty
-mock. Matching native `SendClaimGuildDailyAttendance` sends no body, and the
+`/guild/claim-guild-daily-attendance`. The initial local mock returned an empty
+reward list. Matching native `SendClaimGuildDailyAttendance` sends no body, and the
 attendance screen and guild-entry coroutines both consume `AddedItems` through
 `UserUtil.GetAddedItems` on success. No official response body was captured.
 
@@ -2829,9 +2823,8 @@ pickaxes or replacing saved progress. The real packet/full-partial-repeat check
 passed read-only with zero writes. After backend reload the user confirmed the
 APK menu loads, and one completed entry was recorded by the running API.
 
-The user then requested activation commands for Guild War. `guild-war enable`,
-`status` and `disable` now control a reversible static-calendar overlay for season
-1. Native client inspection establishes its separate castle/shortcut entrances,
+The Guild War commands `guild-war enable`, `status` and `disable` now control
+a reversible static-calendar overlay for season 1. Native client inspection establishes its separate castle/shortcut entrances,
 the active-season check and Raid's priority in the lobby button. Activation makes
 War valid for seven UTC days and Global Raid calendars inactive in the derived
 response, preserving parent Raid/arena selection files, other tables/services and
@@ -3066,9 +3059,8 @@ playable. The user then confirmed the result and return to the castle menu;
 the particular victory/defeat outcome was not separately identified.
 The existing empty labels remain a separate unresolved UI issue.
 
-The user next requested a command for preparation-round practice. Native code
-has a separate StartMultiPracticeStageRoutine path, reached with the practice
-flag rather than the ordinary Multi start API. The new `--round prep|combat|auto`
+For preparation-round practice, native code has a separate
+`StartMultiPracticeStageRoutine` path, reached with the practice flag rather than the ordinary Multi start API. The new `--round prep|combat|auto`
 selector prepares policy-6 static data: only MultiBattleRoundStartTime is changed
 to 24/0 for prep/combat, with the source value 12 restored by auto. The server
 clock and season window stay unchanged. Multi phase changes/refresh retain the
@@ -3078,18 +3070,16 @@ restoration, checksums, upgrade/refresh, validation, atomic rejection and CLI us
 A private real-source preparation verified hours 24/0/12 and unchanged other War
 data. Read-only entry/all-40-map/details checks had zero writes and unchanged
 profile/source/active selector. The supplied prep command clears the siege target
-to test unmarked-castle practice. After full restart the user reported it works
-well and prefers it for testing attacks. Read-only native inspection confirmed
+to test unmarked-castle practice. After full restart the tester confirmed that attack
+practice worked. Read-only native inspection confirmed
 phase 3, start hour 24, IsBattleRound false, no marked/captured target and zero
 participation counts, with no pending API. Individual castle results were not
 separately enumerated.
 
-At the user's request, the unmarked Prep Round attack command is highlighted as
-important/recommended in the README and War guide. The equivalent
-`multi-defense --round prep --defend-castle 21` command was supplied for defense
-practice testing; unlike the attack browse path, it selects an owned trial
-castle. The user confirmed it works after restart and asked for the same important
-marking. Both commands now have important callouts in the README and War guide;
+The README and War guide recommend the unmarked Prep Round attack command.
+For defense practice, `multi-defense --round prep --defend-castle 21` selects
+an owned trial castle. The tester confirmed defense practice worked after restart. Both
+commands have important callouts in the README and War guide;
 individual defense-practice results for every castle were not separately listed.
 
 ## French interface text in the Windows lab
@@ -3167,8 +3157,8 @@ contracts. See the [equipment contract](reference-data.md#hero-equipment-changes
 
 ## Experimental Andras English leader title
 
-On 2026-11-22, the owner requested **Sovereign of Eternal Slaughter** for the
-experimental Andras leader. An initial API-only translation table passed copy
+The 2026-11-22 experiment tested **Sovereign of Eternal Slaughter** as the
+Andras leader title. An initial API-only translation table passed copy
 tests but did not change the APK label. Native inspection then found that
 `GetStaticDataItems` explicitly skips `strings-` entries; read-only inspection
 confirmed that the client's English resource/cache were still original.
