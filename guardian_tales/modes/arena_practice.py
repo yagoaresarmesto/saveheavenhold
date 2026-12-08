@@ -32,7 +32,7 @@ def now_utc():
 
 
 @lru_cache(maxsize=1)
-def catalog(path, stamp, size):
+def catalog(path, stamp, size, version):
     tables = source_tables(path.read_bytes())
 
     def table(name):
@@ -48,7 +48,7 @@ def catalog(path, stamp, size):
     maps = {
         r["Id"]
         for r in table("stages")
-        if "Arena" in (r.get("Event") or []) and dungeons.available(r)
+        if "Arena" in (r.get("Event") or []) and dungeons.available(r, version)
     }
     if not season or dungeons.region(season["MapId"]) not in maps:
         raise ValueError("The archived Arena practice map is unavailable")
@@ -68,7 +68,7 @@ def definitions(account):
     if not path.is_file():
         raise ValueError("Arena practice requires installed game data")
     stat = path.stat()
-    return catalog(path, stat.st_mtime_ns, stat.st_size)
+    return catalog(path, stat.st_mtime_ns, stat.st_size, account.references.release_version)
 
 
 def selected(account, profile):

@@ -25,7 +25,7 @@ ROUTES = (DAILY, POINTS, COMPASS, STEP)
 
 
 @lru_cache(maxsize=2)
-def catalog(path, stamp, size):
+def catalog(path, stamp, size, version):
     tables = source_tables(path.read_bytes())
 
     def rows(name, default):
@@ -54,11 +54,11 @@ def catalog(path, stamp, size):
         "daily": {
             r["Id"]: r
             for r in m["DailyMission2"] + m.get("PastureMission", [])
-            if r.get("Enabled", True) and dungeons.available(r)
+            if r.get("Enabled", True) and dungeons.available(r, version)
         },
         "points": list(zip(c["DailyMissionPointReward"], c["DailyMissionReward"], strict=True)),
         "events": events,
-        "compass": {r["Id"]: r for r in m["CompassMission"] if dungeons.available(r)},
+        "compass": {r["Id"]: r for r in m["CompassMission"] if dungeons.available(r, version)},
         "steps": dungeons.region(c["Compass"])["Rewards"],
         "heroes": {
             r["Id"]: (r["OriginId"], r["Rank"]) for r in rows("heroes", []) if r.get("Playable")
@@ -77,7 +77,7 @@ def rules(account):
     if not path.is_file():
         return None
     stat = path.stat()
-    return catalog(path, stat.st_mtime_ns, stat.st_size)
+    return catalog(path, stat.st_mtime_ns, stat.st_size, account.references.release_version)
 
 
 def hero_for(user, origin, data):
