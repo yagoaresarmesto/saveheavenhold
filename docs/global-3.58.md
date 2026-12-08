@@ -26,6 +26,12 @@ The importer reads the build from the dump and checks the package, version name,
 
 The supplied 3.58.0 tables retain all 2,717 stage IDs and all 5,687 previous item IDs. They add 21 item IDs and four playable forms of ShigotoNeko, including the Myth form. English is the only interface-language table in this dump. French and Spanish would require their matching 3.58.0 resources.
 
+### Updating an existing 3.58 source installation
+
+Stop the play session and close the launcher and dashboards. In the source checkout on `codex/global-3.58.0`, run `git pull --ff-only`. Start the launcher again with the same profile and reopen the game. Existing raw-dump imports can use the corrected summon list and recover the affected gameplay catalogs from their verified startup tables. The corrected list has a new checksum so the client can refresh its cache. This update requires no save edits or bridge reinstall.
+
+For a separate dashboard process, use the same installed `client-data/reference` directory as the backend. A directory containing only loose catalogs lacks the installation manifest and the stock tables required for recovery. If a custom pack reports a missing authored policy, restore the matching file from that pack.
+
 ## Verification
 
 | Host check using the supplied 3.58.0 files | Result |
@@ -34,6 +40,23 @@ The supplied 3.58.0 tables retain all 2,717 stage IDs and all 5,687 previous ite
 | Resource index | All required paths were available. The report lists 337 missing optional on-demand files and 81 video paths with the alternate encoding available. See `local/client-data/import-report.json` in the profile. |
 | Local CDN | Served the versioned Android index, a byte range of the initial archive and a new character asset. A request using the 3.57.0 index URL returned HTTP 404. |
 | Backend startup | A loopback client signed in, reconnected and fetched a disposable account. The game API served 129 checksum-verified static table records, the resource URL list and the billing bootstrap. |
-| New hero | The summon wishlist accepted ShigotoNeko. The dashboard recruited the hero on the disposable account, and the backend returned the hero when the account reconnected after a restart. |
+| Summon list and draw | Summon entry and event refresh returned the same updated checksum, 123 hero candidates and 133 weapon candidates. The new hero is ShigotoNeko (origin 704). A controlled draw on a five-hero wishlist recruited the hero on fresh and imported test saves. A repeat of the same request kept one hero and one charge. The same generator reproduced all 122 rows of the known-working 3.57 hero list. |
+| Hero progression | Starting from the summoned hero, host requests applied level XP, opened an awakening node, evolved 704 → 705 → 706, applied five limit breaks and three blessings, promoted to Myth form 20704 and leveled that form. The fresh save spent XP. The imported save used the configured free-XP policy. Both survived restart and request replay. |
+| Guild Raid | The dashboard listed 48 seasons using the 3.58 data. It applied stock season 47 and a custom four-boss lineup with a changed HP-per-bar setting. The map endpoint recognized the supplied season artwork. For season 48, all four boss slots accepted solo practice entry, start, finish, repeat finish and status refresh. This offline mode awards no guild damage or official payouts. |
+| Dungeon Kingdom Arena and excavation | The 3.58 host served scheduled DKA season 37 and all seven days of practice season 38. A practice round started and finished. Excavation listed 92 seasons. Guild check-in, claiming a pickaxe, excavating a rock and refreshing its saved HP all passed without separate mode catalogs. The combined static-data checksum matched the served body. A 3.57 profile retained its selected native DKA season after recovering a missing catalog. |
+| Mission Book | Both single claim and Claim All awarded 50 gems at 450 hero evolutions (group 204, step 91) on fresh and imported test saves. A mixed Hero claim also counted actual opened awakening nodes and fully limit-broken Unique heroes. A repeat left balances unchanged. |
+| Heavenhold | Princess gifts on both boards delivered one reward and started their six-hour timer. On the original board, the vending machine charged 3,200,000 SP and granted item 9010314. The modern board uses the existing 16-hour regeneration policy, which grants no item. |
+
+The 3.58 summon popup contains the literal labels `sia` and `바다의 만물상` in its prefab. A blank portrait and list beside those labels are consistent with the view failing to populate. The supplied dump contains the Sia and ShigotoNeko illustration bundles. In controlled host draws with the supplied 3.57 and 3.58 tables, Sia (origin 536) could be wishlisted, summoned and leveled on both builds. ShigotoNeko appeared only in the 3.58 pool. Visual recovery on the reporting device remains unverified.
 
 Android observations and the 39-variant campaign coverage documented for 3.57.0 belong to that baseline. For 3.58.0, an in-game check still needs to confirm the initial download, guest sign-in, restored roster, rendering of the new hero, and entering and leaving a stage. [3.57.0 verification history](status.md)
+
+## Prompt for the next version update
+
+> Update this offline backend from [old version] to [new version] on a separate branch. The matching old and new game folders and APK sets are [paths]. Preserve support for the old build and keep player saves, binaries and extracted game data outside Git.
+>
+> Compare the actual APK identities, resource indexes and static tables. Trace version selection from the launcher through the backend, CDN and bridge. Change the bridge only if a verified build-specific dependency requires it. Compare generated catalogs with the last known-working ones, including candidate IDs, service dates, currency costs, hero forms and season references.
+>
+> Use a disposable fresh save and an imported test save. Through the normal game routes, enter Summon, refresh the list, wishlist and draw the new hero, level it, evolve it and exercise its supported upgrades. Check Mission Book single and batch claims, Princess gifts, the vending machine, Raid rotation, DKA practice and excavation. Verify costs, rewards, duplicate requests and persistence after reconnecting. Exercise both a new import and an existing profile, and rerun the previous build.
+>
+> Run the project tests and format checks. Document the changes, how users update an existing launcher profile, and exactly which checks used a real APK. Commit and push verified changes to the update branch.

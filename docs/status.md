@@ -1828,8 +1828,11 @@ to 781 accumulated experience and the unspent balance from 753 to 9. The last
 request crossed several levels. The observed reconnect used `Reconnect: true`
 and retained pending request sequence 105 while sign-in used sequence 108.
 The supplied normal-build catalog has 220 thresholds and a base cap of 99.
-Support covers owned knights without limit breaks/blessings; other hero types
-and advanced level-cap modifiers remain pending. Request identity relies on the
+This playtest covered owned Knights without limit breaks or blessings. The
+3.58 update adds host-tested training for other playable forms and their level
+modifiers. [3.58 verification](global-3.58.md)
+
+Request identity relies on the
 client's reconnect flag and sequence IDs; arbitrary identical requests replayed
 after a fresh application login can be ambiguous. No original-client replay of
 a completed training request was forced during this playtest.

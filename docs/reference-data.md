@@ -1054,7 +1054,7 @@ not fetch missing bootstrap files from an official service.
 | `static_data_check.bin` | `/static-data/check-update` | Body type 1 reference body |
 | `attendance_catalog.json` | Daily attendance reward lookup | Parsed public attendance catalog, not account state |
 | `attendance_mock_catalog.json` | Explicit no-reward attendance for imported accounts | Matching client, group IDs and 28-day cycle; owner-selected debug policy |
-| `training_catalog.json` | Knight experience targets and story caps | Parsed public experience catalog for the matching build |
+| `training_catalog.json` | Fresh-account hero experience targets and story caps | Parsed public experience catalog for the matching build |
 | `imported_training_catalog.json` | Free leveling of owned imported heroes | Matching public experience thresholds, story caps, hero/myth variant IDs and level modifiers; explicit free-XP policy |
 | `tutorial_catalog.json` | Known UI completion markers after Inn | Parsed public tutorial ID list for the matching build |
 | `quest_catalog.json` | Known chapter quest registration in Inn | Parsed mapping of chapter codes to quest IDs |
@@ -1104,8 +1104,9 @@ and calendars the client offers. Entry does not initialize missing records or
 implement their claims. See [temporal-event families and integration](live-events.md)
 for the reviewed source tables, calendar scope and remaining per-family work.
 
-Guild meteor entry uses `guild_meteor_entry_catalog.json`; the
-[guild mode guide](guild-war.md) defines its schema and preserved-state boundary.
+Guild meteor entry uses `guild_meteor_entry_catalog.json` or recovers its
+seasons from a versioned installation's verified `guildmeteor` and `seasondate`
+tables. [Guild mode guide](guild-war.md)
 Guild War activation validates the matching external `guildwar`, `guildraid2`,
 `seasondate` and `unlockfeature` records. It creates an immutable derived body,
 adds one local no-reward feature-126 rule, and stores a reversible
@@ -1826,10 +1827,16 @@ integer array whose index 0 is level 1's zero experience, and `caps`, ordered
 objects containing `opened_stage_id` and `max_level`. The first cap is the default;
 later rows apply when their stage has its opened flag. Resolve build-specific
 values before supplying this file. The synthetic fixture illustrates the schema
-with test thresholds; it must not be used with an APK. Without this file, only
-the original one-time knight tutorial is supported for fresh accounts.
+with test thresholds. On a versioned installation the server can recover
+the catalog from the verified stock tables. Fresh guests can train their
+owned playable heroes after clearing Inn, spending shared XP up to the story
+cap plus their form, break and blessing modifiers. The Inventory Panel uses
+the same level limits. Standalone training catalogs without matching stock
+tables retain the Knight-only rules. The original one-time Knight tutorial
+applies when neither a training catalog nor the installed tables are available.
 
-Imported accounts instead require `imported_training_catalog.json`. This explicit
+Imported accounts use `imported_training_catalog.json`. A launcher raw-dump
+installation can recover this policy from its verified tables. This explicit
 local policy includes `client` (the pinned version/code/region),
 `free_experience: true`, `experience_by_level`, `caps`, `character_ids`, `myth_ids`,
 `limit_break_coefficient`, `blessing_coefficient`, `myth_coefficient`,
@@ -2324,6 +2331,8 @@ The progress evaluators read saved state as follows:
 | `LimitBreak`, `CraftMerch` | `UserRecord.LimitBreakCharacterCount`, `CraftMerchCount` |
 | `BlessCharacters`, `EngraveWeapons`, `MythCharacters` | Matching `UserRecord.Misc` character/weapon counters |
 | `DecomposeJewel`, `LobbyComplaintClear` | `UserRecord.Misc.DecomposeJewelCount`, `ComplaintClear` |
+| `AwakeningSkill` | Total opened nodes in owned heroes' saved awakening masks, restricted to node IDs in their installed origin trees |
+| `UniqueHeroFullLimitBreak` | Owned heroes with `SummonCategory = Unique` whose saved limit breaks reach the installed maximum |
 | `CollectHero` | Saved owned-character row count |
 | `TowerInfinityClear` | `UserProgress.TowerInfinity.Floor` |
 | `CollectGold` | Gold amount plus lifetime spending, capped at Int32 maximum |
@@ -2337,6 +2346,15 @@ verified evaluator types have no available steps in this regional catalog.
 Other native condition types still require verified evaluators. A saved counter
 only advances when a corresponding local gameplay handler maintains it; these
 claims do not invent battle results or new activity counts.
+
+On 3.58.0 the two roster conditions read the raw hero values before Training
+Room bonuses. The first awakening milestone is 100 nodes and pays 10,000 gold.
+The first unique limit-break milestone requires three eligible heroes and pays
+30 of item 110014. Both claims and a mixed batch with 450 evolutions passed
+host checks using the 3.58.0 tables. A batch that includes an unearned first
+step leaves all balances and claim markers intact.
+Older device-dump imports recover these two groups when their installed catalog
+still matches both its manifest and the earlier generated definitions.
 
 On a group's first local claim, its current imported `ChallengeClaimed` step is
 saved in `imported_challenge_baselines`. Those old official steps receive no
@@ -2649,7 +2667,10 @@ the last matching entry wins. The server keeps the preserved files unchanged.
 
 `guild_raid_entry_catalog.json` is an optional external opt-in catalog, limited
 to 256 KiB. It is not included in the existing 19-reference-file content release.
-Keep it in the backend's reference directory. The exact top-level fields are:
+Keep it in the backend's reference directory. When it is missing, a versioned
+installation can derive its seasons from the verified stock `guildraid2` and
+`seasondate` tables. The server and Raid dashboard use the same source. The
+catalog contains the following fields.
 
 - `client`: the matching version/version-code/region object.
 - `fresh_local`: `true`, explicitly enabling the fresh, non-persistent view.
@@ -2748,8 +2769,11 @@ Each day has `id` (native arena monster row ID), `monster_id` (character spec ID
 `stage_id`, `weak_point` and `element`. Prepare these from matching public
 `guildpunchking.Seasons`/`Monsters`, not a player's score or a guessed boss ID.
 All catalog values are checked against the preserved static tables before a
-selection is published. The local prepared rotations use season rows 36, 37
-and 35; the historical beta rows remain unchanged.
+selection is published. The curated 3.57 pack uses season rows 36, 37 and 35.
+If the file is absent, a versioned installation can derive the three latest
+rotations from its verified stock data. A saved selection retains its native
+calendar and day when the order changes. In a raw 3.58 installation the
+three variants correspond to seasons 38, 37 and 36.
 
 ```powershell
 .\.venv\Scripts\python.exe -m guardian_tales dka-season list
