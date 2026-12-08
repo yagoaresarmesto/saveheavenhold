@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Imported challenge claims retain official baselines and advance saved counters atomically."""
 
+import base64
 import copy
+import hashlib
 import json
 import sqlite3
 import tempfile
@@ -9,12 +11,15 @@ import unittest
 from pathlib import Path
 
 from guardian_tales.accounts.snapshots import CLIENT
+from guardian_tales.content.reference import ReferenceData
 from guardian_tales.inventory.items import inventory_item
+from guardian_tales.modes.guild.raid_static import compress, digest
 from guardian_tales.rewards.challenge_progress import progress_value
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import PacketError, encode_packet
 from tests.account.test_snapshots import request
+from tests.guild.test_guild_meteor import install_static_reference
 
 
 class ImportedChallengeTests(unittest.TestCase):
@@ -66,6 +71,135 @@ class ImportedChallengeTests(unittest.TestCase):
         }
         self.path = self.root / "imported_challenge_mission_catalog.json"
         self.write_catalog()
+
+    def install_mission_tables(self):
+        tables = {
+            "items": [{"Id": 70003, "Type": "goods"}],
+            "heroes": [
+                {"Id": 1, "OriginId": 1, "Playable": True, "SummonCategory": "Story"},
+                {"Id": 41, "OriginId": 40, "Playable": True, "SummonCategory": "Unique"},
+            ],
+            "exps2": {"Constants": {"MaxLimitBreak": 5}},
+            "charactertreeconfig": [
+                {"OriginId": 1, "AwakeningTreeName": "sparse"},
+                {"OriginId": 40, "AwakeningTreeName": "sparse"},
+            ],
+            "awakeningtreenodes": {"sparse": [2000000000, 1000000002]},
+            "missions": {
+                "ChallengeMissionGroup": [
+                    {"Id": 200, "Type": "CollectHero"},
+                    {"Id": 204, "Type": "EvolveCharacters"},
+                    {"Id": 203, "Type": "AwakeningSkill"},
+                    {"Id": 219, "Type": "UniqueHeroFullLimitBreak"},
+                ],
+                "ChallengeMissionDetail": [
+                    {
+                        "GroupId": group,
+                        "Step": 1,
+                        "Value": threshold,
+                        "Rewards": [{"ItemId": 70003, "Amount": 50}],
+                    }
+                    for group, threshold in ((200, 1), (204, 450), (203, 2), (219, 1))
+                ],
+            },
+        }
+        lines = []
+        for name, value in tables.items():
+            raw = json.dumps(value)
+            lines.extend([name, raw, "1", digest(raw.encode())])
+        body = compress(("\n".join(lines) + "\n").encode())
+        path = install_static_reference(self.root / "installed", body)
+        self.account.references = ReferenceData(path)
+        return path
+
+    def test_versioned_mission_tables_support_evolution_claims_for_guests_and_imports(self):
+        path = self.install_mission_tables()
+        for imported in (True, False):
+            with self.subTest(imported=imported):
+                if not imported:
+                    self.db.execute("DELETE FROM imported_account")
+                    self.db.execute("DELETE FROM challenge_mission_requests")
+                    self.db.execute("DELETE FROM challenge_mission_claims")
+                self.profile["UserRecord"]["EvolveCharacterCount"] = 450
+                self.save()
+                claimed = self.claim([204], all_steps=imported)
+                self.assertEqual(claimed["UserMission"]["ChallengeClaimed"]["204"], 1)
+                self.assertEqual(claimed["AddedItems"], [{"Id": 0, "ItemId": 70003, "Amount": 50}])
+                self.assertEqual(self.claim([204], all_steps=imported), claimed)
+        self.assertFalse(any(path.glob("*_catalog.json")))
+
+        # A mixed batch keeps the pack author's explicit reward for group 200.
+        self.db.execute("DELETE FROM challenge_mission_requests")
+        self.db.execute("DELETE FROM challenge_mission_claims")
+        self.save()
+        (path / "challenge_mission_catalog.json").write_text(
+            json.dumps(
+                {
+                    "groups": {
+                        "200": {
+                            "condition": "owned_heroes",
+                            "steps": [
+                                {"threshold": 1, "rewards": [{"item_id": 70003, "amount": 7}]}
+                            ],
+                        }
+                    }
+                }
+            )
+        )
+        claimed = self.claim([200, 204], all_steps=True)
+        self.assertEqual([row["Amount"] for row in claimed["AddedItems"]], [7, 50])
+
+    def test_roster_claims_recover_original_sidecar_and_count_only_earned_progress(self):
+        path = self.install_mission_tables()
+        refs = self.account.references
+        sidecar = path / "imported_challenge_mission_catalog.json"
+        older = refs.generated_catalog(sidecar.name)
+        for group in ("203", "219"):
+            del older["groups"][group]
+        raw = json.dumps(older).encode()
+        sidecar.write_bytes(raw)
+        manifest_path = path.parent / "content-manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["content_id"] = "global-3.58.0-device-dump"
+        manifest["references"][sidecar.name] = {
+            "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+        manifest_path.write_text(json.dumps(manifest))
+        self.account.references = ReferenceData(path)
+        user = self.profile["User"]
+        knight = user["Characters"][0]
+        knight.update(CharacterId=1, LimitBreaks=5, AwakeningTree=None)
+        mask = base64.b64encode(bytes(4)).decode() + "|Bw=="
+        unique = dict(
+            knight, Id=knight["Id"] + 1, CharacterId=41, AwakeningTree=mask, LimitBreaks=4
+        )
+        user["Characters"].append(unique)
+        user["TrainingSlots"] = {
+            "1": {"CharacterId": unique["Id"], "IsLimitBreak": True, "IsAwakening": True}
+        }
+        self.profile["UserRecord"]["EvolveCharacterCount"] = 450
+        self.save()
+        # The story hero's five breaks and the unique hero's Training Room do not qualify.
+        self.reject_unchanged(lambda: self.claim([203, 204, 219]))
+        self.assertEqual(progress_value(self.profile, "AwakeningSkill", self.account.references), 2)
+        unique["LimitBreaks"] = 6
+        self.save()
+        self.reject_unchanged(lambda: self.claim([203, 204, 219]))
+        unique["LimitBreaks"] = 5
+        self.save()
+        sidecar.write_bytes(raw + b" ")
+        self.reject_unchanged(lambda: self.claim([203, 204, 219]))
+        sidecar.write_bytes(raw)
+        session = BootstrapSession(self.store)
+        session.signed_in = True
+        packet = request("/mission/claim-challenge-all-step", {"missionIds": [203, 204, 219]})
+        reply = read_json_body(parse_packet(encode_packet(session.handle(packet))))
+        for group in ("203", "204", "219"):
+            self.assertEqual(reply["UserMission"]["ChallengeClaimed"][group], 1)
+        self.assertEqual([r["Amount"] for r in reply["AddedItems"]], [50, 50, 50])
+        self.assertEqual(read_json_body(parse_packet(encode_packet(session.handle(packet)))), reply)
+        self.assertEqual(sidecar.read_bytes(), raw)
 
     def step(self, threshold, item, amount, storage="asset"):
         return {

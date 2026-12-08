@@ -117,6 +117,15 @@ class ReferenceData:
         raw = self._derived_json(filename)
         return json.loads(raw) if raw is not None else None
 
+    def matches_dump_reference(self, filename, raw):
+        manifest = self.content_manifest
+        if manifest.get("content_id") != f"global-{self.client_version}-device-dump":
+            return False
+        return manifest.get("references", {}).get(filename) == {
+            "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+
     def optional_catalog(self, filename, max_bytes):
         """Prefer the installed sidecar. Recover a missing one without modifying the pack."""
         if Path(filename).name != filename:

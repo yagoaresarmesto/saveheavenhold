@@ -6,7 +6,7 @@ import json
 from guardian_tales.accounts.snapshots import is_imported
 from guardian_tales.inventory.items import inventory_item
 
-from .challenge_progress import CONDITIONS, MAX_LONG, integer, progress_value
+from .challenge_progress import CONDITIONS, MAX_LONG, ROSTER_CONDITIONS, integer, progress_value
 
 
 def create_tables(db):
@@ -16,20 +16,30 @@ def create_tables(db):
     )
 
 
-def load_challenge_catalog(references, imported=False):
+def load_challenge_catalog(references, imported=False, requested_ids=()):
     name = (
         "imported_challenge_mission_catalog.json" if imported else "challenge_mission_catalog.json"
     )
-    if imported:
-        path = references.directory / name
-        if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
-            raise ValueError("Imported challenges require a matching external catalog")
-    value = references.json(name)
-    if imported and (not isinstance(value, dict) or value.get("client") != references.client):
+    value = references.optional_catalog(name, 2 * 1024 * 1024)
+    if value is None:
+        raise ValueError(f"Challenge claims require {name} or matching installed mission tables")
+    if imported and value.get("client") != references.client:
         raise ValueError("Invalid imported challenge catalog client")
     groups = value.get("groups") if isinstance(value, dict) else None
     if not isinstance(groups, dict) or not 1 <= len(groups) <= 512:
         raise ValueError("Invalid challenge mission catalog")
+    # Early dump imports generated an otherwise complete catalog without roster conditions.
+    # An authored subset or an edited reward remains authoritative for that pack.
+    if imported and any(str(ident) not in groups for ident in requested_ids):
+        path = references.directory / name
+        if path.is_file() and references.matches_dump_reference(name, path.read_bytes()):
+            generated = references.generated_catalog(name)
+            if generated:
+                stock = generated["groups"]
+                if groups == {
+                    k: g for k, g in stock.items() if g["condition"] not in ROSTER_CONDITIONS
+                }:
+                    groups = stock
     total = 0
     for key, group in groups.items():
         if (
@@ -168,7 +178,13 @@ def claim_challenges(account, request, operation_id, all_steps):
             raise ValueError("Challenge request identity was already used for another batch")
         return response(account.profile(), json.loads(receipt[1]))
     imported = is_imported(account.db)
-    catalog = load_challenge_catalog(account.references, imported)
+    catalog = load_challenge_catalog(account.references, imported, ids)
+    if (
+        not imported
+        and account.references.content_manifest
+        and any(str(g) not in catalog for g in ids)
+    ):
+        catalog = load_challenge_catalog(account.references, True, ids) | catalog
     if any(str(g) not in catalog for g in ids):
         raise ValueError("Only configured challenge groups can be claimed")
     profile = account.profile()
@@ -209,8 +225,8 @@ def claim_challenges(account, request, operation_id, all_steps):
                     raise ValueError("Imported challenge baseline exceeds saved progress")
         if receipts != [(i,) for i in range(base + 1, claimed + 1)]:
             raise ValueError("Challenge receipts do not match saved contiguous steps")
-        if imported:
-            progress = progress_value(profile, group["condition"])
+        if group["condition"] in CONDITIONS:
+            progress = progress_value(profile, group["condition"], account.references)
         elif group["condition"] == "owned_heroes":
             progress = len(user["Characters"])
         elif group["condition"] == "hero_draws":

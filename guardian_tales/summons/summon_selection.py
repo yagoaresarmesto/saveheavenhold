@@ -28,13 +28,10 @@ def _catalog(references):
 
     # Older dump imports omitted both service maps and numbered all hero categories.
     # Only replace an original generated sidecar. A user's custom pool takes precedence.
-    manifest = references.content_manifest
-    if manifest.get("content_id") == f"global-{references.client_version}-device-dump":
-        original = manifest.get("references", {}).get(CATALOG)
-        if original == {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}:
-            generated = references.generated_catalog(CATALOG)
-            if generated is not None:
-                return generated
+    if references.matches_dump_reference(CATALOG, raw):
+        generated = references.generated_catalog(CATALOG)
+        if generated is not None:
+            return generated
     return value
 
 

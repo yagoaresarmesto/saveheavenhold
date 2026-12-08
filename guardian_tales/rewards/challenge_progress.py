@@ -1,8 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Saved progress for challenge types verified against the matching native helper."""
 
-from guardian_tales.campaigns.campaign import CHARGED_STAMINA, RESERVE_STAMINA
+import json
+from functools import lru_cache
 
+from guardian_tales.campaigns.campaign import CHARGED_STAMINA, RESERVE_STAMINA
+from guardian_tales.modes.guild.raid_static import source_tables
+
+from .imported_hero_knowledge import opened_nodes
+
+ROSTER_CONDITIONS = {"AwakeningSkill", "UniqueHeroFullLimitBreak"}
 MAX_INT = 0x7FFFFFFF
 MAX_LONG = 0x7FFFFFFFFFFFFFFF
 RECORD_FIELDS = {
@@ -23,6 +30,7 @@ MISC_FIELDS = {
 CONDITIONS = (
     frozenset(RECORD_FIELDS)
     | frozenset(MISC_FIELDS)
+    | ROSTER_CONDITIONS
     | {"CollectHero", "CollectGold", "UseStamina", "TowerInfinityClear"}
 )
 
@@ -31,7 +39,61 @@ def integer(value, maximum=MAX_INT):
     return type(value) is int and 0 <= value <= maximum
 
 
-def progress_value(profile, condition):
+@lru_cache(maxsize=4)
+def roster_rules(body, condition):
+    tables = source_tables(body)
+
+    def rows(name):
+        return json.loads(tables[name][1])
+
+    try:
+        heroes = [h for h in rows("heroes") if h.get("Playable") is True]
+        if condition == "UniqueHeroFullLimitBreak":
+            maximum = rows("exps2")["Constants"]["MaxLimitBreak"]
+            if not integer(maximum) or not maximum:
+                raise ValueError("Invalid maximum hero limit breaks")
+            return {h["Id"]: h["SummonCategory"] == "Unique" for h in heroes}, maximum
+        layouts = rows("awakeningtreenodes")
+        by_origin = {
+            r["OriginId"]: tuple(n % 1000 for n in layouts[r["AwakeningTreeName"]])
+            for r in rows("charactertreeconfig")
+        }
+        return {h["Id"]: by_origin.get(h["OriginId"], ()) for h in heroes}, None
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Missing hero tables for {condition}") from exc
+
+
+def roster_progress(user, condition, references):
+    heroes = user.get("Characters")
+    if not isinstance(heroes, list) or references is None:
+        raise ValueError("Hero challenges require owned characters and installed hero tables")
+    specs, maximum = roster_rules(references.read_bytes("static_data_get.bin"), condition)
+    value = 0
+    seen = set()
+    for hero in heroes:
+        if not isinstance(hero, dict):
+            raise ValueError("Invalid owned hero for challenge progress")
+        ident, spec = hero.get("Id"), hero.get("CharacterId")
+        if (
+            not integer(ident)
+            or not ident
+            or ident in seen
+            or not integer(spec)
+            or spec not in specs
+        ):
+            raise ValueError("Invalid owned hero for challenge progress")
+        seen.add(ident)
+        if condition == "AwakeningSkill":
+            value += opened_nodes(hero.get("AwakeningTree"), specs[spec])
+        else:
+            breaks = hero.get("LimitBreaks", 0)
+            if not integer(breaks, maximum):
+                raise ValueError("Invalid saved hero limit breaks")
+            value += specs[spec] and breaks == maximum
+    return value
+
+
+def progress_value(profile, condition, references=None):
     user, record = profile["User"], profile["UserRecord"]
     if condition in RECORD_FIELDS:
         value = record.get(RECORD_FIELDS[condition], 0)
@@ -40,6 +102,8 @@ def progress_value(profile, condition):
         if misc is not None and not isinstance(misc, dict):
             raise ValueError("Invalid saved miscellaneous challenge counters")
         value = (misc or {}).get(MISC_FIELDS[condition], 0)
+    elif condition in ROSTER_CONDITIONS:
+        value = roster_progress(user, condition, references)
     elif condition == "CollectHero":
         characters = user.get("Characters")
         if not isinstance(characters, list):
