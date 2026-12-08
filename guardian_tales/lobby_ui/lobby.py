@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Lobby catalogs and read responses for the local single-player server."""
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -8,6 +9,7 @@ from guardian_tales.accounts.snapshots import preserved_read
 from guardian_tales.content.reference import TEMPLATES, compressed_empty_list
 from guardian_tales.modes.guild.raid_static import compress
 from guardian_tales.runtime.protocol import Packet
+from guardian_tales.summons.summon_pickup import active_pickup
 from guardian_tales.summons.summon_selection import load_selection_catalog
 from guardian_tales.summons.weapon_selection import (
     load_selection_catalog as load_weapon_selection_catalog,
@@ -108,6 +110,12 @@ def respond(request, references=None, db=None, request_body=None):
             value = dict(value, Checksum=selection_checksum(catalog[0] if catalog else [], weapons))
             if request["api"] == "/summon/on-event":
                 value["SelectableWeapon"] = weapons
+        pickup = active_pickup(references, datetime.now(timezone.utc))
+        if pickup:
+            encoded = json.dumps([value["Checksum"], pickup], sort_keys=True, separators=(",", ":"))
+            checksum = "local-pickup-" + hashlib.sha256(encoded.encode()).hexdigest()[:24]
+            fields = pickup if request["api"] == "/summon/on-event" else {"IsActiveEvent": True}
+            value = dict(value, Checksum=checksum, **fields)
     if template["body_type"] == 2:
         assert template["value"] == []
         offers = []

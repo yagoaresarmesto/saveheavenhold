@@ -48,7 +48,14 @@ def validate_request(body, regular=False):
         or body["Count"] not in (1, 10)
         or type(body["SummonCostType"]) is not int
         or body["SummonCostType"] not in ((0, 1, 3, 4) if regular else (0, 3, 5))
-        or (regular and (body["IsPickUp"] is not False or not integer(body["PickUpKey"], 0)))
+        or (
+            regular
+            and (
+                type(body["IsPickUp"]) is not bool
+                or not integer(body["PickUpKey"])
+                or body["IsPickUp"] != (body["PickUpKey"] > 0)
+            )
+        )
         or (body["SummonCostType"] == 1 and body["Count"] != 1)
     ):
         raise ValueError("Unsupported draw count, payment or pickup banner")
@@ -107,9 +114,10 @@ def pay(profile, catalog, body, references, kind):
             # API sign-in advertises StartOfDay=00:00:00 and UTC server time.
             # The native ContentToday predicate therefore resets at UTC midnight.
             cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            if "0" in timestamps:
+            key = str(body.get("PickUpKey", 0))
+            if key in timestamps:
                 try:
-                    previous = datetime.fromisoformat(timestamps["0"])
+                    previous = datetime.fromisoformat(timestamps[key])
                     if previous.utcoffset() is None:
                         raise ValueError("Daily summon timestamp needs a timezone")
                     previous = previous.astimezone(timezone.utc)
@@ -117,7 +125,7 @@ def pay(profile, catalog, body, references, kind):
                     raise ValueError("Invalid saved daily summon timestamp") from error
                 if previous >= cutoff:
                     raise ValueError("This banner's daily paid summon has already been used")
-            timestamps["0"] = now.isoformat()
+            timestamps[key] = now.isoformat()
             shop["Cas"] += 1
         gems["Amount"] -= cost
         gems["Spent"] += cost

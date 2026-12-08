@@ -1001,6 +1001,42 @@ class EventClaims(unittest.TestCase):
             self.call(claims.ATTENDANCE, {"EventId": 2, "Day": 1})
         self.assertEqual(before, self.account.profile())
 
+    def test_import_gets_current_global_calendar_and_machine_once(self):
+        profile = self.imported(19)
+        prior = profile["UserEvent"]["Cas"]
+        data = claims.definitions(self.account)
+        start, end = self.now - timedelta(days=1), self.now + timedelta(days=1)
+        calendar = {"Id": 234, "Target": "All", "Days": 28, "ValidWIthinDays": 30}
+        with (
+            patch.dict(data["attendance"], {234: (start, end, calendar)}),
+            patch.dict(data["gacha_active"], {18: (start, end, {"Id": 18})}),
+            patch.dict(data["days"], {(234, 1): self.rewards}),
+        ):
+            later = end + timedelta(days=1)
+            self.assertEqual(claims.enroll_scheduled_events(self.account, profile, later), profile)
+            events = self.call("/auth/fetch-account")["UserEvent"]
+            self.assertEqual(set(events["AttendanceEvents"]), {"234"})
+            self.assertEqual(
+                events["GiantGachaMachineEvents"]["18"],
+                {
+                    "Id": 18,
+                    "Coin": 0,
+                    "Capsule": 0,
+                    "PurchasedGiveawayCount": {},
+                },
+            )
+            self.assertEqual(events["Cas"], prior + 1)
+            self.assertEqual(self.call(ROUTE)["UserEvent"], events)
+            self.assertEqual(
+                self.call(claims.ATTENDANCE, {"EventId": 234, "Day": 1})["AddedItems"][0]["Amount"],
+                4,
+            )
+            saved = self.account.profile()
+            saved["UserEvent"]["GiantGachaMachineEvents"]["18"]["Coin"] = 5
+            with self.db:
+                save_profile(self.account, saved)
+            self.assertEqual(self.call("/auth/fetch-account")["UserEvent"], saved["UserEvent"])
+
     def test_new_guest_enrolls_and_claims_only_one_day_at_a_time(self):
         self.assertFalse(self.call(ROUTE)["UserEvent"]["AttendanceEvents"])
         with self.db:

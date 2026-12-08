@@ -46,7 +46,9 @@ The same manual update steps also work if an older launcher reports `CERTIFICATE
 
 ## Verification
 
-On December 8, 2026, a Global 3.58.0 (433) device dump and its base and ARM64 split APKs completed a host-side import. The launcher verified 14,499 resources and 41 reference files and built 1,604 story-map catalogs. This dump lacked 337 optional downloads. The local backend served the 3.58 platform response, guest sign-in, account fetch, static tables and CDN index using a temporary profile. An in-game 3.58 lobby or battle is still unverified.
+On December 8, 2026, a Global 3.58.0 (433) device dump and its base and ARM64 split APKs completed a host-side import. The launcher verified 14,499 resources and 41 reference files and built 1,604 story-map catalogs. This dump lacked 337 optional downloads. The player reached the game on 3.58. Host checks verified the local summon menu and both ShigotoNeko collaboration movies. Display of the updated banners in MuMu still needs an in-game check.
+
+To load the collaboration after a backend update, click **Stop** in the launcher, then **Play**, and open **Summon** in the game. The existing 3.58 installation and save can be used directly.
 
 On December 7, 2026, the raw Global 3.57 dump plus its base/ARM64 APK set completed a host-side import into an isolated profile: 14,852 resource files, 41 references and 1,622 story-map catalogs. The dump omitted 359 on-demand files (mostly optional Japanese/Korean voices and dialogue, plus three content groups); 79 missing video entries had a preserved alternate codec. Hash verification, generated catalog readers, transactional installation, save preservation and automatic APK-install dispatch are checked separately from gameplay. A fresh MuMu/APK playthrough of this import route remains unverified.
 

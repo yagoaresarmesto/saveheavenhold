@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from guardian_tales.inventory.weapon_enhance import decimal_id
 from guardian_tales.rewards import live_quiz, return_event
-from guardian_tales.rewards.live_event_rewards import enroll_attendance
+from guardian_tales.rewards.live_event_rewards import enroll_scheduled_events
 from guardian_tales.settlement.village import MAX_REVISION, integer
 
 ROUTE = "/live-event/enter"
@@ -55,6 +55,6 @@ def enter(account, body):
         raise ValueError("Invalid saved return-event record")
     # Scene loaders await this request and use the globally applied UserEvent.
     now = datetime.now(timezone.utc)
-    profile = enroll_attendance(account, profile, now)
+    profile = enroll_scheduled_events(account, profile, now)
     profile = live_quiz.enroll(account, profile, now)
     return {"UserEvent": profile["UserEvent"], **return_event.mission_state(account, profile, now)}

@@ -11,7 +11,7 @@ from guardian_tales.modes.guild.raid_static import decode, records
 from guardian_tales.rewards.equipment_book import initial as initial_equipment_book
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
-from . import summon_festival
+from . import summon_festival, summon_pickup
 from .summon_draw import load_draw_catalog, result_response
 from .summon_payment import pay, validate_request
 
@@ -107,6 +107,7 @@ def draw(account, body, operation_id, regular=False):
             None if regular else summon_festival.record(account, profile, "SelectedWeapon", 0, now)
         )
         return result_response(profile, json.loads(previous[1]), progress)
+    pickup = summon_pickup.draw_pools(account.references, body, "Weapon", now)
     policy = load_draw_catalog(account.references)
     weapons, level, experience, metal = weapon_catalog(
         account.references.read_bytes("static_data_get.bin")
@@ -164,7 +165,7 @@ def draw(account, body, operation_id, regular=False):
             for i in (70003, MAGIC_METAL, mileage)
         )
         or assets[MAGIC_METAL]["Amount"] > INT_MAX - metal * count
-        or assets[mileage]["Amount"] > INT_MAX - count
+        or (not pickup and assets[mileage]["Amount"] > INT_MAX - count)
     ):
         raise ValueError("Invalid summon currencies or reward balance overflow")
     pay(profile, policy, body, account.references, "Weapon")
@@ -181,14 +182,18 @@ def draw(account, body, operation_id, regular=False):
         item["ItemId"] for item in user["ItemWeapons"] if item["Amount"] > 0
     }
     results = []
-    for _ in range(count):
-        roll = secrets.randbelow(sum(weights.values()))
-        for name in sorted(weights):
-            if roll < weights[name]:
-                break
-            roll -= weights[name]
-        pool = pools[name]
-        spec = pool[secrets.randbelow(len(pool))]
+    for index in range(count):
+        if pickup:
+            spec, rank = summon_pickup.pick(pickup, "Weapon", index == 9)
+        else:
+            roll = secrets.randbelow(sum(weights.values()))
+            for name in sorted(weights):
+                if roll < weights[name]:
+                    break
+                roll -= weights[name]
+            pool = pools[name]
+            spec = pool[secrets.randbelow(len(pool))]
+            rank = weapons[spec]
         user["ItemIdCounter"] += 1
         item = inventory_item(user["ItemIdCounter"], spec)
         item["Experience"] = experience
@@ -201,12 +206,15 @@ def draw(account, body, operation_id, regular=False):
                 "State": int(spec not in discovered),
                 "StateValue": 0,
                 "Level": level,
-                "Rank": weapons[spec],
+                "Rank": rank,
             }
         )
         discovered.add(spec)
     assets[MAGIC_METAL]["Amount"] += metal * count
-    assets[mileage]["Amount"] += count
+    if pickup:
+        summon_pickup.credit_tickets(shop, count)
+    else:
+        assets[mileage]["Amount"] += count
     user["Cas"] += 1
     record["SummonWeaponCount"] += count
     record["Cas"] += 1

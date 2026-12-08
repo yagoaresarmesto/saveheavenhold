@@ -164,7 +164,7 @@ from guardian_tales.rewards.imported_hero_knowledge import claim as claim_import
 from guardian_tales.rewards.imported_hero_knowledge import (
     create_tables as create_imported_knowledge_tables,
 )
-from guardian_tales.rewards.live_event_rewards import enroll_attendance
+from guardian_tales.rewards.live_event_rewards import enroll_scheduled_events
 from guardian_tales.rewards.live_events import enter as enter_live_events
 from guardian_tales.rewards.missions import (
     FIRST_HERO_CHALLENGE_GEMS,
@@ -1416,7 +1416,7 @@ class AccountStore:
         if route == WEAPON_SELECTION_ROUTE:
             return select_summon_weapons(self, request)
         if route == "/auth/fetch-account":
-            profile = enroll_attendance(self, self.profile())
+            profile = enroll_scheduled_events(self, self.profile())
             return attendance.calendar_profile(self, profile)
         if route == "/mission/get-user-mission":
             return {"UserMission": self.profile()["UserMission"]}

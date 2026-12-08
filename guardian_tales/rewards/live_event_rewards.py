@@ -104,6 +104,7 @@ def catalog(path, stamp, size):
         "live_shops": event_rows(live.get("Shops", []), "ShopId"),
         "roulette_events": schedules(roulette, "TurntableEvents", False),
         "roulette_prizes": event_rows(roulette.get("TurntableRewards", []), "Id"),
+        "gacha_active": schedules(gacha, "GiantGachaMachineEvents", False),
         "gacha_events": schedules(gacha, "GiantGachaMachineEvents", True),
         "gacha_machines": machines,
         "gacha_shop": event_rows(gacha.get("GiantGachaMachineGiveawayRewards", []), "GiveawayId"),
@@ -164,40 +165,49 @@ def signup_age(account, now):
     )
 
 
-def enroll_attendance(account, profile, now=None):
-    """Offer the current new-player calendar to a genuinely new local guest."""
-    if account.needs_prologue() or is_imported(account.db):
+def enroll_scheduled_events(account, profile, now=None):
+    """Initialize eligible Global calendars and capsule machines once per account."""
+    if account.needs_prologue():
         return profile
     now = now or datetime.now(timezone.utc)
     data = definitions(account)
-    if not data or not data["attendance"]:
+    if not data:
         return profile
     age = signup_age(account, now)
-    eligible = [
-        key
-        for key, (start, end, r) in data["attendance"].items()
-        if start <= now <= end
-        and r.get("Target") == "New"
-        and age is not None
-        and 0 <= age < r["ValidWIthinDays"]
-    ]
-    if not any(
-        str(key) not in profile["UserEvent"].get("AttendanceEvents", {}) for key in eligible
-    ):
+    eligible = []
+    for key, (start, end, spec) in data["attendance"].items():
+        if not start <= now <= end:
+            continue
+        target = spec.get("Target")
+        if target == "All" or (
+            target == "New" and age is not None and 0 <= age < spec["ValidWIthinDays"]
+        ):
+            row = {
+                "Id": key,
+                "ClaimedRewardDay": 0,
+                "LastAttendanceDate": "2000-01-01T00:00:00+00:00",
+            }
+            eligible.append(("AttendanceEvents", str(key), row))
+    for key, (start, end, _) in data["gacha_active"].items():
+        if start <= now <= end:
+            row = {"Id": key, "Coin": 0, "Capsule": 0, "PurchasedGiveawayCount": {}}
+            eligible.append(("GiantGachaMachineEvents", str(key), row))
+    if not any(key not in profile["UserEvent"].get(group, {}) for group, key, _ in eligible):
         return profile
     with account.db:
         account.db.execute("BEGIN IMMEDIATE")
         profile = account.profile()
         events = profile["UserEvent"]
-        rows = events.setdefault("AttendanceEvents", {})
-        missing = [key for key in eligible if str(key) not in rows]
-        for key in missing:
-            rows[str(key)] = {
-                "Id": key,
-                "ClaimedRewardDay": 0,
-                "LastAttendanceDate": "2000-01-01T00:00:00+00:00",
-            }
+        missing = [
+            (group, key, row) for group, key, row in eligible if key not in events.get(group, {})
+        ]
         if missing:
+            if events.get("UserId") != profile["User"]["Id"] or not integer(
+                events.get("Cas"), MAX_REVISION - 1
+            ):
+                raise ValueError("Invalid saved event ownership or revision")
+            for group, key, row in missing:
+                events.setdefault(group, {})[key] = row
             events["Cas"] += 1
             save_profile(account, profile)
         return profile
@@ -364,7 +374,10 @@ def claim(account, profile, route, body, args):
         events["Cas"] += 1
         profile["User"]["Cas"] += int(bool(added))
         save_profile(account, profile)
-    return {"User": True, "UserEvent": True, "AddedItems": added, "AddedCharacters": []}
+    result = {"User": True, "UserEvent": True, "AddedItems": added, "AddedCharacters": []}
+    if any(data["items"][reward["ItemId"]]["Type"] == "StickerPack" for reward in rewards):
+        result["UserStickerPacks"] = True
+    return result
 
 
 def handle(account, route, body, operation_id, now=None):

@@ -4,6 +4,8 @@
 import hashlib
 import json
 
+from .summon_pickup import HERO
+
 
 def load_selection_catalog(references):
     if references is None or not (references.directory / "summon_selection_catalog.json").is_file():
@@ -49,6 +51,8 @@ def load_selection_catalog(references):
                 raise ValueError("Invalid summon-selection service dates or versions")
         ids.add(row["Id"])
         origins.add(row["CharacterOriginId"])
+    if references.client["version"] == "3.58.0":
+        rows = [r for r in rows if r["CharacterOriginId"] != HERO]
     checksum = (
         "local-selection-"
         + hashlib.sha256(

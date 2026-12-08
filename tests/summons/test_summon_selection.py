@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
@@ -71,6 +72,26 @@ class SummonSelectionTests(unittest.TestCase):
         self.assertNotEqual(refreshed["Checksum"], entry["Checksum"])
         self.assertEqual(refreshed["Checksum"], self.call("/summon/on-event")["Checksum"])
         self.assertEqual(self.account.profile(), before)
+
+    def test_active_pickup_invalidates_the_cached_summon_menu(self):
+        baseline = self.call("/summon/enter")
+        pickup = {
+            "PickUpSeason": {"10": {"Id": 10}},
+            "PickUpCharacter": {"10": [{"CharacterOriginId": 704}]},
+            "PickUpWeapon": {"10": [{"ItemId": 9050604}]},
+        }
+        with mock.patch("guardian_tales.lobby_ui.lobby.active_pickup", return_value=pickup):
+            entry = self.call("/summon/enter")
+            catalog = self.call("/summon/on-event")
+        self.assertTrue(entry["IsActiveEvent"])
+        self.assertEqual(entry["Checksum"], catalog["Checksum"])
+        self.assertNotEqual(entry["Checksum"], baseline["Checksum"])
+        self.assertEqual({field: catalog[field] for field in pickup}, pickup)
+        self.assertEqual(
+            catalog["SelectableCharacter"], json.loads(FIXTURE.read_bytes())["characters"]
+        )
+        self.assertEqual(self.call("/summon/enter"), baseline)
+        self.assertEqual(self.call("/summon/on-event")["PickUpSeason"], {})
 
     def test_selection_replacement_clear_and_retries_change_only_saved_wishlist(self):
         expected = self.account.profile()

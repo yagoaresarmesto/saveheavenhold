@@ -138,6 +138,124 @@ class WeaponSummonTests(unittest.TestCase):
         self.assertEqual(list(self.db.iterdump()), before)
         self.assertEqual(self.db.total_changes, changes)
 
+    def test_global_collaboration_hero_weapon_draws_and_frozen_retries(self):
+        from guardian_tales.summons import summon_pickup as pickup
+
+        account = self.store.account
+        ref = account.references
+        ref.client = {"version": "3.58.0"}
+        now = datetime.now(timezone.utc)
+        start = (now - timedelta(days=1)).replace(microsecond=0)
+        end = (now + timedelta(days=1)).replace(microsecond=0)
+        key = 2000399
+        self.static["seasondate"] = {
+            "EventPeriod": [
+                {
+                    "Id": key,
+                    "From": {"KakaoGlobal": start.isoformat()},
+                    "To": {"KakaoGlobal": end.isoformat()},
+                }
+            ]
+        }
+        self.static["liveevent"] = {"CollaborationEvents": [{"Id": 7, "SeasonId": key}]}
+        policy = json.loads(self.policy.read_text())
+        policy["heroes"]["704"] = {"rank": 2, "category": "Unique"}
+        policy["origin_by_spec"].update({"704": 704, "1": 201, "2": 201})
+        self.policy.write_text(json.dumps(policy))
+        self.static["heroes"] = [
+            {
+                "Id": int(k),
+                "OriginId": int(k),
+                "Playable": True,
+                "SummonCategory": v["category"],
+                "CollaborationId": 7 if k == "704" else 0,
+            }
+            for k, v in policy["heroes"].items()
+        ]
+        self.static["items"][-1]["ExclusiveCharacterId"] = 101
+        self.static["items"].append(
+            {
+                "Id": 9050604,
+                "Type": "weapon",
+                "Rarity": 4,
+                "OriginRarity": 4,
+                "Summonable": True,
+                "Limited": True,
+                "CollaborationId": 7,
+                "ExclusiveCharacterId": 704,
+            }
+        )
+        self.write_static()
+        self.assertFalse(pickup.active_pickup(ref, start - timedelta(microseconds=1)))
+        self.assertTrue(pickup.active_pickup(ref, start))
+        self.assertTrue(pickup.active_pickup(ref, end + timedelta(milliseconds=999)))
+        self.assertFalse(pickup.active_pickup(ref, end + timedelta(seconds=1)))
+        body = {"Count": 1, "SummonCostType": 0, "IsPickUp": True, "PickUpKey": key}
+
+        def assets(profile):
+            return {v["Id"]: v["Amount"] for v in profile["User"]["Assets"]}
+
+        before = assets(account.profile())
+        for route, sequence, spec in (
+            ("/summon/character", 998, 704),
+            ("/summon/weapon", 999, 9050604),
+        ):
+            with patch.object(pickup.secrets, "randbelow", return_value=0):
+                result = self.call(body, sequence, route)
+            self.assertEqual(result["Summons"][0]["SpecId"], spec)
+            with patch.object(pickup, "draw_pools", side_effect=AssertionError("retry rerolled")):
+                self.assertEqual(self.call(body, sequence, route), result)
+        profile = account.profile()
+        after = assets(profile)
+        self.assertEqual(profile["UserShop"]["CollaborationPickUpTickets"]["7"], 2)
+        self.assertEqual(after[70014], before[70014])
+        self.assertEqual(after[70003], before[70003] - 600)
+        self.assertEqual(after[70008], before[70008] + 10)
+        before_state = account.profile()
+        with self.assertRaises(PacketError):
+            self.call(dict(body, PickUpKey=key + 1), 1000, "/summon/character")
+        self.assertEqual(account.profile(), before_state)
+        ref.client = {"version": "3.57.0"}
+        self.assertFalse(pickup.active_pickup(ref, now))
+
+    def test_pickup_rates_and_tenth_result_floor(self):
+        from guardian_tales.summons import summon_pickup as pickup
+
+        for kind, buckets, checks in (
+            (
+                "Character",
+                ("Featured", "Unique", "Story", "Normal"),
+                (
+                    (109, "Featured", "Featured"),
+                    (110, "Unique", "Unique"),
+                    (1739, "Story", "Story"),
+                    (1740, "Normal", "Story"),
+                    (7999, "Normal", "Story"),
+                ),
+            ),
+            (
+                "Weapon",
+                ("Featured", "Exclusive", 4, 3, 2, 1),
+                (
+                    (159, "Featured", "Featured"),
+                    (160, "Exclusive", "Exclusive"),
+                    (240, 4, 4),
+                    (480, 3, 3),
+                    (1200, 2, 3),
+                    (3360, 1, 3),
+                    (7999, 1, 3),
+                ),
+            ),
+        ):
+            pools = {bucket: [bucket] for bucket in buckets}
+            for roll, normal, tenth in checks:
+                with (
+                    self.subTest(kind=kind, roll=roll),
+                    patch.object(pickup.secrets, "randbelow", return_value=roll),
+                ):
+                    self.assertEqual(pickup.pick(pools, kind, False), normal)
+                    self.assertEqual(pickup.pick(pools, kind, True), tenth)
+
     def test_summon_festival_tracks_selected_draws_and_redeems_each_milestone_once(self):
         now = datetime.now(timezone.utc)
         self.static["items"].append({"Id": 70001, "Type": "asset"})

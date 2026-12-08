@@ -2170,7 +2170,23 @@ automated coverage.
 `IsPickUp=false` and integer `PickUpKey=0`. These routes use all eligible local
 Unique candidates instead of the five wishlist entries; empty wishlists remain
 unchanged. They reuse the existing hero/weapon generation, rewards and atomic
-receipt flow. Pickup/event banners remain unsupported.
+receipt flow.
+
+### Global 3.58 collaboration pickup
+
+Opening **Summon** during collaboration 7 shows ShigotoNeko and Predecessor’s
+Toolbox. The server reads the Global dates from the installed game data. For
+3.58 the window opens December 8, 2026 at 05:10 UTC and closes January 5, 2027
+at 05:00 UTC. Both summon endpoints publish the same menu checksum so a client
+with an older cached lineup can fetch the new entries. The banner movies come
+from the player's imported game files. [Global patch notes](https://gdtsglobal.zendesk.com/hc/en-us/articles/64999866631833-2026-12-08-PATCH-NOTES)
+
+The local server uses the collaboration's calendar ID as its pickup key and
+the hero and equipment IDs from the 3.58 tables. Each completed pickup draw
+credits one special ticket per result. The 200-ticket redemption and the
+end-of-season mileage conversion are outside the current implementation.
+
+### Payment on regular banners
 
 Both draw families share the payment handler. Native cost type 1 is the daily
 discount: one result, paid exclusively from asset 70002 at the matching

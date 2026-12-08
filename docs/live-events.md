@@ -3,7 +3,8 @@
 The local server handles live-event entry, the three Roadmap reward actions and
 special-calendar attendance. Start an eligible new local guest, complete the
 prologue, then open the lobby to use the current new-player attendance calendar.
-Existing imported accounts use the event records preserved in their save.
+Existing imported accounts keep their saved progress and can join active
+all-player attendance calendars and Giant Capsule Machine events.
 
 ## Entry contract and saved state
 
@@ -16,7 +17,14 @@ retains additional fields, and leaves absent collections absent. It uses the
 ordinary authenticated account dispatch for fresh and imported accounts. Account
 fetch and event entry also enroll a new local guest in the stock Global
 new-player attendance calendar when the guest is within its signup period.
-Opening the screen never claims a reward.
+Opening the screen also initializes an active all-player calendar and capsule
+machine for eligible accounts. Existing claims, coins and purchases are preserved.
+
+The Global 3.58.0 catalog includes the ShigotoNeko collaboration attendance
+calendar (234) and Giant Capsule Machine (18). Account fetch and event entry
+use each catalog's Global dates. On December 8 the calendar opens at 05:00 UTC
+and the machine opens at 05:10 UTC. An in-memory test claimed all 28 stock
+attendance rewards on successive simulated dates, including the final sticker pack.
 
 The private test account has one Roadmap record and one Bingo record; its other
 event dictionaries are empty and `ReturnEvent` is null. The saved Roadmap record
@@ -158,8 +166,9 @@ the box, including when that grade is an evolution of a summonable weapon.
 Signed packet tests cover machine choice, coin and capsule balances, sold-out
 offers and delayed retries. An in-memory clone used temporary events to test
 all three machines and all 185 shop offers across the eleven editions with
-Global date windows longer than one day. The last claim grace period ended
-on November 3, 2026. The imported save has no machine event. Earning voucher
+Global date windows longer than one day in the 3.57 snapshot. Its last claim grace
+period ended on November 3, 2026. The 3.58 machine enrolls during its active
+period and retains saved coins and purchases throughout the claim week. Earning voucher
 coins from event missions and APK verification are outstanding.
 
 ### Marble dice and rewards
@@ -252,8 +261,9 @@ actual APK results separate when extending this guide.
 The Giant Capsule Machine uses saved voucher coins and the installed edition's
 draw weights. A draw produces one empty capsule for each roll. The shop spends
 those capsules against the edition's recorded prices and per-offer limits.
-Replay tests covered all 11 preserved editions with a Global event period.
-The last claim period ended November 3, 2026.
+Replay tests covered all 11 preserved editions with a Global event period
+in the 3.57 snapshot. The 3.58 machine has a claim period through December
+29 at 04:59:59 UTC.
 
 Summon Festival progress counts eligible completed Selectable Hero and Equipment
 draws during the preserved calendar. The Global edition used milestones at

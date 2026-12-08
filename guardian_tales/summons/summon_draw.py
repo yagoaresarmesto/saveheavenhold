@@ -9,7 +9,7 @@ from guardian_tales.accounts.snapshots import is_imported
 from guardian_tales.heroes.characters import new_character
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
-from . import summon_festival
+from . import summon_festival, summon_pickup
 from .summon_payment import pay, validate_request
 
 CATEGORIES = {"Normal", "Story", "Unique"}
@@ -185,6 +185,7 @@ def draw_characters(account, request, operation_id, regular=False):
         if origin in owned:
             raise ValueError("Saved account already has duplicate hero origins")
         owned[origin] = character
+    pickup = summon_pickup.draw_pools(account.references, request, "Character", now, owned)
     counter = user["CharacterIdCounter"]
     if (
         type(counter) is not int
@@ -196,20 +197,28 @@ def draw_characters(account, request, operation_id, regular=False):
         category: [int(i) for i, r in heroes.items() if r["category"] == category]
         for category in CATEGORIES
     }
+    if account.references.client["version"] == "3.58.0":
+        pools["Unique"] = [spec for spec in pools["Unique"] if spec != summon_pickup.HERO]
+        if not regular and summon_pickup.HERO in selected:
+            raise ValueError("Select five available wishlist heroes before drawing")
     if not regular:
         pools["Unique"] = list(selected)
     categories = sorted(CATEGORIES)
     weights = catalog["category_weights"]
     total = sum(weights.values())
     results = []
-    for _ in range(count):
-        roll = secrets.randbelow(total)
-        for category in categories:
-            if roll < weights[category]:
-                break
-            roll -= weights[category]
-        pool = pools[category]
-        origin = pool[secrets.randbelow(len(pool))]
+    for index in range(count):
+        if pickup:
+            origin = summon_pickup.pick(pickup, "Character", index == 9)
+            category = heroes[str(origin)]["category"]
+        else:
+            roll = secrets.randbelow(total)
+            for category in categories:
+                if roll < weights[category]:
+                    break
+                roll -= weights[category]
+            pool = pools[category]
+            origin = pool[secrets.randbelow(len(pool))]
         duplicate = origin in owned
         crystals = catalog["duplicate_crystals"][category] if duplicate else 0
         if not duplicate:
@@ -228,7 +237,10 @@ def draw_characters(account, request, operation_id, regular=False):
                 "Rank": heroes[str(origin)]["rank"],
             }
         )
-    assets[catalog["mileage_asset_id"]]["Amount"] += count
+    if pickup:
+        summon_pickup.credit_tickets(shop, count)
+    else:
+        assets[catalog["mileage_asset_id"]]["Amount"] += count
     if any(a["Amount"] > 0x7FFFFFFF for a in assets.values()):
         raise ValueError("Summon currency balance overflow")
     user["Cas"] += 1

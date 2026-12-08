@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from guardian_tales.modes.guild.raid_static import source_tables
 from guardian_tales.settlement.village import integer
+from guardian_tales.summons import summon_pickup
 
 ROUTE = "/summon/history"
 
@@ -38,13 +39,18 @@ def read(account, route, body, operation_id=None):
         history = []
         for request, results, created in rows:
             draw = json.loads(request)
+            pickup_spec = None
+            if draw.get("IsPickUp"):
+                pickup_spec = (
+                    summon_pickup.HERO if key == "CharacterHistories" else summon_pickup.WEAPON
+                )
             # The native converter reads spec, result state and crystal amount from each int array.
             history.append(
                 {
                     "Summoned": created,
-                    "SummonKind": 2 if "IsPickUp" in draw else 3,
+                    "SummonKind": 1 if pickup_spec else (2 if "IsPickUp" in draw else 3),
                     "SummonCostType": draw["SummonCostType"],
-                    "PickUpSpecId": None,
+                    "PickUpSpecId": pickup_spec,
                     "Results": [
                         [r["SpecId"], r["State"], r["StateValue"]] for r in json.loads(results)
                     ],
