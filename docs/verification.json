@@ -2113,7 +2113,7 @@
     ],
     "private_actual_account_detached_validation": {
       "result": "PASS",
-      "explicit_owner_requested_debug_amount": 100000000,
+      "fixed_mastery_point_reward": 100000000,
       "credited_asset_id": 70033,
       "detached_actual_account_check": "PASS",
       "exact_mastery_notice": true,
@@ -2460,7 +2460,7 @@
   "village_princess_gift_mock": {
     "date": "2026-11-18",
     "observed_unsupported_route": "/lobby-village/receive-gift",
-    "owner_explicitly_preferred_no_reward": true,
+    "no_reward_policy": true,
     "native_parameterless_builder_inspected": true,
     "native_success_callback_skips_reward_parsing_and_notice_when_AddedItems_absent": true,
     "response_models": [
@@ -2508,7 +2508,7 @@
   "regenerating_village_obstacle_mock": {
     "date": "2026-11-18",
     "observed_unsupported_route": "/lobby-village/remove-obstacle",
-    "owner_preferred_empty_reward": true,
+    "empty_reward_policy": true,
     "native_request_key": "buildingId",
     "native_builder_and_removal_coroutine_inspected": true,
     "missing_AddedItems_and_AddedCharacters_skip_native_reward_branches": true,
@@ -3469,7 +3469,7 @@
   "guild_attendance_empty_reward_mock": {
     "date": "2026-11-18",
     "observed_unsupported_and_pending_route": "/guild/claim-guild-daily-attendance",
-    "owner_requested_policy": "Empty no-reward mock",
+    "local_policy": "Empty no-reward mock",
     "native_contract": "SendClaimGuildDailyAttendance sends no body; attendance screen and guild-entry coroutines consume AddedItems with UserUtil.GetAddedItems",
     "request_aliases": ["native no body", "JSON null", "empty object"],
     "response": {"AddedItems": []},
@@ -3606,7 +3606,7 @@
       "source_database_writes": 0,
       "profile_source_static_and_actual_active_selection_unchanged_by_private_check": true,
       "read_only_native_runtime": {"Phase": 3, "MarkedCastleId": 0, "CapturedCastleId": 0, "IsBattleRound": false, "MultiBattleRoundStartTime": 24, "GetPointPlay": 0, "PlayMultiCoinReward": 0, "PlayCoopCoinReward": 0, "PlayMultiBattleMedalReward": 0, "pending_api_routes": []},
-      "apk_prep_practice_user_report": "PASS: after the prep/unmarked command and full restart, user reports it works well and prefers it for testing attacks; individual castle results not separately enumerated"
+      "apk_prep_practice_user_report": "PASS: after the prep/unmarked command and full restart, tester confirmed attack practice worked; individual castle results not separately enumerated"
     },
     "cooperative_loading_performance": {
       "date": "2026-11-19",

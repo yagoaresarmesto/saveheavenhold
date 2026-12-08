@@ -36,8 +36,8 @@ the health counter also recorded a completed entry.
 
 > [!IMPORTANT]
 > **Recommended for testing Guild War attacks across the castle map:** use Prep
-> Round with no marked target. The user confirmed this practice path works and
-> prefers it for trying the castles without selecting each target by command.
+> Round with no marked target. This lets you try each castle without running
+> another command.
 
 With the prepared backend/reference data, completed prologue and local guild
 membership, run this outside battle:
@@ -53,9 +53,7 @@ enumerated. This command is also highlighted in the repository README.
 
 > [!IMPORTANT]
 > **Recommended for defense practice:** select one local owned castle in Prep
-> Round. The user confirmed this configuration works and requested the same
-> important marking as the attack command. Castle 21 is a displayed-level-150
-> example.
+> Round. Castle 21 is a displayed-level-150 example.
 
 ```powershell
 .\.venv\Scripts\python.exe -m guardian_tales guild-war enable --phase multi-defense --round prep --defend-castle 21 --reference-dir local/client-data/reference
@@ -501,7 +499,7 @@ which calls the local StartStage path rather than the ordinary Multi start API.
 This supports testing the preparation/practice UI separately from a marked
 Combat Round target. The prep command above deliberately uses attack-castle 0
 to leave all castles unmarked. After running it and fully restarting the game,
-the user reported it works well and prefers this path for testing attacks.
+the tester confirmed that attack practice worked.
 Individual practice results for all 40 castles were not separately enumerated.
 
 Four regressions cover exact round-only War-table changes, auto restoration,

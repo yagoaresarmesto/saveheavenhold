@@ -553,7 +553,7 @@ with the game closed.
    New-Item -ItemType File -Path .\local\client-data\reference\classic_coop_trial.enabled -Force
    ```
 
-2. Start the CDN in PyCharm Tab 2 with both resource roots in this order.
+2. Start the CDN in its terminal with both resource roots in this order.
    If the CDN is running, stop it with **Ctrl+C** before pasting this command.
    This assumes the prepared overlay is in `local\classic-coop-trial`.
 
@@ -1889,7 +1889,7 @@ client data installed. The default database is `local/state/server.sqlite3`.
 ```
 
 `preview` runs the transformation in memory and prints the totals.
-For `complete`, stop the backend in PyCharm Tab 1. The command backs up the
+For `complete`, stop the game backend in its terminal. The command backs up the
 whole database under `local/state/backups`, prints its path, then writes the
 completed campaign in a single SQLite transaction. Start the backend again,
 fully reopen the game and choose a stage on the story map. A different test

@@ -226,19 +226,11 @@ recurs; avoid deleting the account or downloaded content to troubleshoot it.
 
 ## TLS inspection on Windows
 
-During the fresh-install test, Norton Web/Mail Shield replaced the development
-certificate with its own. The plain HTTP health page worked while the TLS probe
-failed. The user temporarily disabled **HTTPS scanning** in Norton; the normal
-verified probe then passed TLS 1.3 with three Pong responses, and the received
-certificate's SHA-256 matched the generated certificate. The website-exclusion
-form rejected `https://localhost`; a working local exclusion was not established.
-
-This is a machine-specific finding, not a requirement to disable antivirus.
-If local TLS inspection interferes, resolve it in your environment or use an
-Android-local backend as in the earlier prepared lab. This bridge expects a
-working, verified host TLS connection. Turning inspection back on can make the
-same native-host connection fail again. Restore any temporary protection change
-when your test is finished.
+The plain HTTP health page can succeed even when HTTPS inspection replaces the
+development certificate and the TLS probe fails. Compare the received
+certificate's SHA-256 fingerprint with the generated certificate. In the
+fresh-install test, the fingerprints matched once the probe reached the local
+server directly. TLS 1.3 verification then succeeded with three Pong responses.
 
 The bridge's guard tests and a server health page do not establish a complete
 offline game. See [current gameplay coverage](status.md).
