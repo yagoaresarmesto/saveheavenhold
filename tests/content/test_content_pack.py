@@ -75,6 +75,24 @@ class ContentPackTests(unittest.TestCase):
     def prepare(self):
         return build(self.reference, [self.root], self.release, "synthetic-content")
 
+    def test_build_433_pack_keeps_version_through_import_and_rejects_mislabeled_archive(self):
+        archive = "master-global-v3.58.0.Android.zip"
+        (self.root / INITIAL_ZIP).rename(self.root / archive)
+        index = self.root.parent.parent / "manifest.json"
+        index.write_text(index.read_text().replace(INITIAL_ZIP, archive))
+        manifest = self.prepare()
+        self.assertEqual(manifest["client"]["version"], "3.58.0")
+        self.assertEqual(manifest["client"]["version_code"], 433)
+        path = self.release / "content-manifest.json"
+        output = self.folder / "installed"
+        import_pack(path, output)
+        self.assertEqual(check(output)["result"], "PASS")
+        self.assertTrue((output / "resources/files" / archive).is_file())
+        manifest["client"].update(version="3.57.0", version_code=431)
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "initial Android ZIP"):
+            import_pack(path, self.folder / "mislabeled")
+
     def test_launcher_preflight_stops_before_reading_any_archive(self):
         with patch("guardian_tales.content.content_pack.MAX_PART_BYTES", 1600):
             manifest = self.prepare()

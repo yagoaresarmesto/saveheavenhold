@@ -5,7 +5,6 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.campaigns.campaign import CHARGED_STAMINA
 
 MAX_REVISION = 0x7FFFFFFFFFFFFFFF
@@ -23,7 +22,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "base_max", "interval_minutes"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or type(value["base_max"]) is not int
         or not 1 <= value["base_max"] <= 1000000
         or type(value["interval_minutes"]) is not int

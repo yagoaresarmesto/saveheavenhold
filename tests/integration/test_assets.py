@@ -116,6 +116,21 @@ class AssetTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path)[0], 404)
 
+    def test_versioned_resource_urls_match_the_installed_content(self):
+        content = Path(self.temp.name) / "0"
+        (content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
+        )
+        root = content / "resources/files"
+        library = ResourceLibrary([root])
+        expected = library.lookup("/media/demo.jpg")
+        self.assertIsNotNone(expected)
+        for prefix in ("master-global-v3.58.0", "v3.58.0", "3.58.0"):
+            self.assertEqual(library.lookup(f"/live/global/0491/{prefix}/media/demo.jpg"), expected)
+        self.assertIsNone(library.lookup("/live/global/0491/master-global-v3.57.0/media/demo.jpg"))
+        with self.assertRaisesRegex(ValueError, "same game version"):
+            ResourceLibrary([root, Path(self.temp.name) / "1/resources/files"])
+
     def test_recommended_cards_prefer_exact_then_mode_art_then_pack_scenery(self):
         scenery = self.library.lookup("/media/demo.jpg")
         bundle = self.library.lookup("/media/large.bin")

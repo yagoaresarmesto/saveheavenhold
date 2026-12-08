@@ -4,8 +4,6 @@
 import json
 from collections import Counter
 
-from guardian_tales.accounts.snapshots import CLIENT
-
 from .basecamp import MASTERY_POINTS
 from .village import INT_MAX, MAX_REVISION, current_village, integer
 
@@ -27,7 +25,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "portal_specs", "skills", "level_costs"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or not isinstance(value["portal_specs"], list)
         or not 1 <= len(value["portal_specs"]) <= 100
         or any(not integer(i, minimum=1) for i in value["portal_specs"])

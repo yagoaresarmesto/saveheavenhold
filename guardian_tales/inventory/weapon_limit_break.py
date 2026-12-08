@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
 from .weapon_enhance import decimal_id
@@ -27,7 +26,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "free", "weapons", "hammers", "max_limit_breaks"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["free"] is not True
         or not integer(value["max_limit_breaks"], 100, 1)
     ):

@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Local KongPub configuration and locally issued single-guest credentials."""
 
+from guardian_tales.content.versions import DEFAULT_VERSION
+
 PLATFORM_ROUTES = ("/app-info", "/game/maintenance", "/kong/sign-in", "/kong/sign-up")
 
 
-def dispatch(route, body, api_port, asset_port=18080, guest_store=None):
+def dispatch(route, body, api_port, asset_port=18080, guest_store=None, *, version=DEFAULT_VERSION):
     if not isinstance(body, dict):
         return 400, {"Error": "LOCAL_INVALID_REQUEST"}
     if route not in PLATFORM_ROUTES:
@@ -17,7 +19,7 @@ def dispatch(route, body, api_port, asset_port=18080, guest_store=None):
         ):
             return 400, {"Error": "LOCAL_INVALID_REQUEST"}
         return 200, {"Body": guest_store.platform_credentials()}
-    if body.get("Version") != "v3.57.0" or body.get("Market") != "googleplay":
+    if body.get("Version") != "v" + version or body.get("Market") != "googleplay":
         return 400, {"Error": "LOCAL_UNSUPPORTED_CLIENT"}
     if route == "/game/maintenance":
         if body.get("AppId") != "422316":
@@ -50,7 +52,7 @@ def dispatch(route, body, api_port, asset_port=18080, guest_store=None):
         UsePrevWebView="1",
         PrivacyPolicyPath="media/terms/global/en/personal_info_enUS.txt",
         commercialActPath="media/terms/console/electronic_transactions_enUS.txt",
-        ForceUpdateVersion="v3.57.0",
+        ForceUpdateVersion="v" + version,
         InReview=False,
         UpdateRequired=False,
     )

@@ -32,9 +32,9 @@ def encrypted(data, revision=7):
     return iv + writer.update(raw + bytes([n]) * n) + writer.finalize()
 
 
-def manifest(*, version=431, package="com.kakaogames.gdts", split="", utf8=True):
+def manifest(*, version=431, name="3.57.0", package="com.kakaogames.gdts", split="", utf8=True):
     attrs = {"package": package, "versionCode": version}
-    attrs["split" if split else "versionName"] = split or "3.57.0"
+    attrs["split" if split else "versionName"] = split or name
     strings = ["manifest", *attrs, *(v for v in attrs.values() if isinstance(v, str))]
     pool, offsets = b"", []
     for s in strings:
@@ -73,12 +73,12 @@ def manifest(*, version=431, package="com.kakaogames.gdts", split="", utf8=True)
     return struct.pack("<HHI", 3, 8, 8 + len(chunk) + len(element)) + chunk + element
 
 
-def fixture(root):
+def fixture(root, version="3.57.0", code=431):
     dump = root / "dump"
     files = dump / "game/com.kakaogames.gdts/files"
     static = files / "static_data"
     static.mkdir(parents=True)
-    (files / "assetbundle-version").write_text("hash\n3.57.0")
+    (files / "assetbundle-version").write_text(f"hash\n{version}")
     table_values = {
         k: []
         for k in (
@@ -108,13 +108,13 @@ def fixture(root):
     apk.mkdir()
     base, native = apk / "base.apk", apk / "split.apk"
     with zipfile.ZipFile(base, "w") as archive:
-        archive.writestr("AndroidManifest.xml", manifest())
+        archive.writestr("AndroidManifest.xml", manifest(version=code, name=version))
         archive.writestr("assets/" + name, data)
         archive.writestr(
             "assets/bin/Data/Managed/Resources/mscorlib.dll-resources.dat", b"metadata"
         )
     with zipfile.ZipFile(native, "w") as archive:
-        archive.writestr("AndroidManifest.xml", manifest(split="config.arm64_v8a"))
+        archive.writestr("AndroidManifest.xml", manifest(version=code, split="config.arm64_v8a"))
         archive.writestr("lib/arm64-v8a/libil2cpp.so", b"library")
     return dump, files, [base, native]
 
@@ -185,6 +185,40 @@ class DumpCodecTests(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("cryptography"), "Install the dump-import extra")
 class DumpInstallationTests(unittest.TestCase):
+    def test_build_433_dump_uses_matching_resources_apks_and_initial_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            dump, files, apks = fixture(root, "3.58.0", 433)
+            old_dump, _, older_apks = fixture(root / "old")
+            content = root / "profile/client-data"
+            with self.assertRaisesRegex(ValueError, "Mismatched game files"):
+                install_dump(dump, [apks[0], older_apks[1]], content)
+            (files / "assetbundle-version").write_text("hash\n3.57.0")
+            with self.assertRaisesRegex(ValueError, "Mismatched game files"):
+                install_dump(dump, apks, content)
+            self.assertFalse(content.exists())
+            (files / "assetbundle-version").write_text("hash\n3.58.0")
+            with (
+                patch.object(dump_codec, "apk_metadata", return_value=([], [])),
+                patch("guardian_tales.content.dump_catalogs.build_catalogs"),
+            ):
+                install_dump(old_dump, older_apks, content)
+                state = content.parent / "state/server.sqlite3"
+                state.parent.mkdir()
+                state.write_bytes(b"existing account")
+                report = install_dump(dump, apks, content, replace=True)
+            self.assertEqual(state.read_bytes(), b"existing account")
+            self.assertFalse(
+                (content / "resources/files/master-global-v3.57.0.Android.zip").exists()
+            )
+            self.assertEqual(report["content_id"], "global-3.58.0-device-dump")
+            client = json.loads((content / "content-manifest.json").read_text())["client"]
+            self.assertEqual((client["version"], client["version_code"]), ("3.58.0", 433))
+            self.assertTrue(
+                (content / "resources/files/master-global-v3.58.0.Android.zip").is_file()
+            )
+            self.assertEqual(check(content)["result"], "PASS")
+
     def test_generated_upgrade_and_summon_catalogs_are_accepted_by_the_backend(self):
         from guardian_tales.heroes.imported_training import load_catalog as training
         from guardian_tales.inventory.weapon_engrave import load_catalog as engraving
@@ -253,7 +287,8 @@ class DumpInstallationTests(unittest.TestCase):
             },
         }
         with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
+            directory = Path(temp) / "reference"
+            directory.mkdir()
             build_catalogs(tables, directory)
             refs = ReferenceData(directory)
             self.assertEqual(training(refs)["myth_ids"], [20003])
@@ -265,6 +300,15 @@ class DumpInstallationTests(unittest.TestCase):
             self.assertEqual(
                 refs.json("weapon_enhance_debug_catalog.json")["hammer_exp"]["100000"], 14
             )
+            (directory.parent / "content-manifest.json").write_text(
+                json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
+            )
+            refs = ReferenceData(directory)
+            with self.assertRaises(ValueError):
+                training(refs)
+            build_catalogs(tables, directory, version="3.58.0")
+            self.assertEqual(training(refs)["client"], refs.client)
+            self.assertEqual(limit_break(refs)["weapons"]["9010014"], 4)
 
     def test_installs_without_a_pack_and_preserves_account_and_sources(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -277,7 +277,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.server.status()["game_state_implemented"])
         await self.finish(writer)
 
-    async def test_platform_configuration_over_tls(self):
+    async def app_info(self, version):
         reader, writer = await asyncio.open_connection(
             "127.0.0.1",
             self.server.ports["auth"],
@@ -286,7 +286,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             ssl_handshake_timeout=5,
         )
         body = json.dumps(
-            {"Version": "v3.57.0", "Market": "googleplay", "SystemInfo": {"AppId": "422316"}}
+            {"Version": "v" + version, "Market": "googleplay", "SystemInfo": {"AppId": "422316"}}
         ).encode()
         header = (
             b"POST /app-info HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: "
@@ -299,12 +299,42 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         writer.write(header[12:] + body)
         await writer.drain()
         response = await asyncio.wait_for(reader.read(), 3)
+        await self.finish(writer)
+        return response
+
+    async def test_platform_configuration_over_tls(self):
+        response = await self.app_info("3.57.0")
         self.assertTrue(response.startswith(b"HTTP/1.1 200 "))
         config = json.loads(response.split(b"\r\n\r\n", 1)[1])["Body"]["AppInfoData"]
         self.assertEqual(config["ServerAddress"], "127.0.0.1:" + str(self.server.ports["api"]))
         self.assertFalse(config["UpdateRequired"])
         self.assertNotIn(b"guardiantales.com", response)
-        await self.finish(writer)
+
+    async def test_selected_pack_sets_platform_version_and_game_handshake(self):
+        await self.server.close()
+        content = Path(self.temp.name) / "client-data"
+        refs = content / "reference"
+        refs.mkdir(parents=True)
+        (content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
+        )
+        self.server = LocalServer(self.temp.name, 0, 0, 0, reference_dir=refs)
+        await self.server.start()
+        self.assertEqual(self.server.status()["client_version"], "3.58.0")
+        for version in ("3.58.0", "3.57.0"):
+            with self.subTest(version=version):
+                response = await self.app_info(version)
+                body = json.loads(response.split(b"\r\n\r\n", 1)[1])
+                reader, writer = await self.connect(version=version.encode())
+                if version == "3.58.0":
+                    self.assertTrue(response.startswith(b"HTTP/1.1 200 "))
+                    self.assertEqual(body["Body"]["AppInfoData"]["ForceUpdateVersion"], "v3.58.0")
+                    self.assertEqual(len(await asyncio.wait_for(reader.readexactly(4), 3)), 4)
+                else:
+                    self.assertTrue(response.startswith(b"HTTP/1.1 400 "))
+                    self.assertEqual(body["Error"], "LOCAL_UNSUPPORTED_CLIENT")
+                    self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+                await self.finish(writer)
 
     async def test_invalid_platform_length_does_not_kill_server(self):
         reader, writer = await asyncio.open_connection(

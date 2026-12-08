@@ -3,7 +3,7 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.accounts.snapshots import preserved_read
 from guardian_tales.modes.expedition.expedition import enabled as expedition_enabled
 from guardian_tales.modes.guild.raid_static import source_tables
 
@@ -250,7 +250,7 @@ def orbital_slot_count(references, *, fallback=None):
     if (
         not isinstance(catalog, dict)
         or set(catalog) != {"client", "count"}
-        or catalog["client"] != CLIENT
+        or catalog["client"] != references.client
         or not integer(catalog["count"], 1)
         or catalog["count"] > 100
     ):

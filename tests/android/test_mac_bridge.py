@@ -107,6 +107,10 @@ class MacBridgeTests(unittest.TestCase):
         self.adb.package = b"versionCode=4310 minSdk=23\n versionName=3.57.0\n"
         with self.assertRaises(SystemExit):
             self.cli("check")
+        self.adb.package = b"versionCode=433 minSdk=23\n versionName=3.58.0\n"
+        self.assertIn("3.58.0/433", self.cli("check", "--client-version", "3.58.0"))
+        with self.assertRaises(SystemExit):
+            self.cli("check", "--client-version", "3.57.0")
         for invalid in ("other:5555", "127.0.0.1:70000", "emulator-1", "usb-device"):
             with self.assertRaises(argparse.ArgumentTypeError):
                 mac_bridge.local_serial(invalid)

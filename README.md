@@ -1,6 +1,6 @@
 # Guardian Tales Local Server
 
-Run a private Guardian Tales save on your PC, open it in the Android client, and use a browser dashboard to manage your roster or set up a practice battle. The supported build is **Guardian Tales 3.57.0, Google Play, European service (version code 431)**. Each backend serves one local account.
+Run a private Guardian Tales save on your PC, open it in the Android client, and use a browser dashboard to manage your roster or set up a practice battle. The launcher accepts EU Google Play **3.57.0 (431)** and **3.58.0 (433)**. The 3.58 import and backend startup have been verified on the host. Existing in-game checks cover 3.57. Each backend serves one local account.
 
 - **Playing on Windows?** Start with the [Windows launcher quick start](#windows-launcher-quick-start).
 - **Playing on an Apple Silicon Mac?** Start with the [macOS launcher 1.0 quick start](#macos-launcher-quick-start).
@@ -10,17 +10,17 @@ Run a private Guardian Tales save on your PC, open it in the Android client, and
 
 ## Windows launcher quick start
 
-The portable launcher includes Python, the local server and the web dashboard. To play, you also need MuMu Player 12 on Windows x64, matching game files and a local account backup. You can supply your own raw Global 3.57.0 dump and APKs, or use the prepared Drive pack.
+The portable launcher includes Python, the local server and the web dashboard. To play, you also need MuMu Player 12 on Windows x64, matching game files and a local account backup. You can supply your own matching Global dump and APKs, or use the prepared Drive pack.
 
 1. **Download the launcher.** Download [Guardian-Tales-Launcher-Windows-x64.zip from the latest release](https://github.com/yagoaresarmesto/saveheavenhold/releases/latest/download/Guardian-Tales-Launcher-Windows-x64.zip). Extract the whole ZIP to a folder you can write to, then double-click `Launcher.exe`.
-2. **Provide the game files.** In **Setup → Select game folder**, choose your raw device dump, then select **base.apk and its ARM64 split together** (or one complete `.apks` archive). The launcher prepares the server data and offline download archives automatically. Currently supported: Global Google Play **3.57.0 (431)**. Missing optional content is reported; newer and regional clients require a compatibility update. Alternatively, download the manifest and original ZIP parts and use **Select manifest** or **Choose Drive folder**.
+2. **Provide the game files.** In **Setup → Select game folder**, choose your raw device dump, then select **base.apk and its ARM64 split together** (or one complete `.apks` archive). The launcher prepares the server data and offline download archives automatically. Choose matching files for **Global 3.57.0 (431)** or **Global 3.58.0 (433)**. The launcher reports any missing optional content. Alternatively, download the manifest and original ZIP parts and use **Select manifest** or **Choose Drive folder**.
 3. **Import your account.** Choose **Setup → Select save ZIP** and select your `guardian-tales-save-import-*.zip` backup. The launcher opens **Play** when content and account are ready. Keep the save ZIP intact.
 4. **Choose MuMu.** Create and start a dedicated Android 12 instance in MuMu Player 12. Leave it on the Android home screen. In **Play**, click **Refresh MuMu** and select that instance. With a dump import, **Play** installs the retained APK set automatically if the game is absent. With a prepared pack, use **Install APK files** to supply the matching APKs.
 5. **Enter the lobby.** Click **Play**. The launcher starts the local services, connects the selected MuMu instance and opens Guardian Tales. Choose **Login as Guest** in the game to load the imported account.
 
 For later sessions, open the same `Launcher.exe`. To update the launcher and bundled backend to the latest published version from `main`, stop the session and click **Check for updates**. Your save, resources and emulator selection stay in `Player data`. [Full launcher guide](docs/windows-launcher-preview.md)
 
-To replace the installed game files, stop the session and open **Setup → Game files → Change game files**. Choose a new Global 3.57.0 (431) dump with matching APKs, or a prepared content manifest. Your local save carries over.
+To replace the installed game files, stop the session and open **Setup → Game files → Change game files**. Choose the new dump and its matching APKs, or a prepared content manifest. Use an empty dedicated MuMu instance when switching game versions, or select an instance that already has the matching game installed. Your local save carries over.
 
 To keep a portable copy of your progress, stop the session and choose **Setup → Local account → Export save ZIP**. Save it outside the launcher folder. In a fresh installation, restore it with **Setup → Select save ZIP** and supply the game files separately.
 

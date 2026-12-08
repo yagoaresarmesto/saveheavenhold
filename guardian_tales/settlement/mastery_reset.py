@@ -5,7 +5,6 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.campaigns.campaign import FREE_GEMS
 from guardian_tales.rewards.stamina_regen import TIMESTAMP
 
@@ -31,7 +30,7 @@ def load_reset_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "resource_id", "cost", "cooldown_seconds"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or type(value["resource_id"]) is not int
         or value["resource_id"] != FREE_GEMS
         or not integer(value["cost"], minimum=1)

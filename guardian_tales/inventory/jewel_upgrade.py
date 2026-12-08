@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.rewards.challenges import allocate_reward_item
 from guardian_tales.settlement.village import INT_MAX, MAX_REVISION, integer
 
@@ -30,7 +29,7 @@ def load_catalog(references):
     if (
         not isinstance(catalog, dict)
         or set(catalog) != {"client", "free", "always_succeed", "slot_count", "relic_ids", "jewels"}
-        or catalog["client"] != CLIENT
+        or catalog["client"] != references.client
         or catalog["free"] is not True
         or catalog["always_succeed"] is not True
         or not integer(catalog["slot_count"], 16, 1)

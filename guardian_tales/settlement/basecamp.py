@@ -4,8 +4,6 @@
 import json
 import time
 
-from guardian_tales.accounts.snapshots import CLIENT
-
 from .village import MAX_REVISION, MAX_TIME, current_village, integer
 
 ROUTE = "/lobby-village/harvest-basecamp"
@@ -27,7 +25,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or value.keys() - {"client", "portal_specs", "min_seconds", "debug_mastery_points"}
-        or value.get("client") != CLIENT
+        or value.get("client") != references.client
         or not integer(value.get("min_seconds"), 86400, 1)
         or not integer(value.get("debug_mastery_points", 0))
         or not isinstance(value.get("portal_specs"), list)

@@ -14,6 +14,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from guardian_tales.content.content_pack import check
+from guardian_tales.content.versions import installed_version
 from guardian_tales.launcher import updates
 from guardian_tales.launcher.appearance import (
     BG,
@@ -480,9 +481,7 @@ class Launcher:
         if running:
             setup_hint = "Stop the session to change your game files."
         elif ready:
-            setup_hint = (
-                "Manage game files for Global 3.57.0 (431), your account and your emulator."
-            )
+            setup_hint = "Manage your game files, account and emulator."
         self.setup_hint.configure(text=setup_hint)
         self.emulator_state.configure(
             text=(
@@ -705,7 +704,7 @@ class Launcher:
             )
 
     def pick_dump(self, *, replace=False):
-        folder = filedialog.askdirectory(title="Select a Global 3.57.0 (431) game dump")
+        folder = filedialog.askdirectory(title="Select a Global 3.57.0 or 3.58.0 game dump")
         if not folder:
             return
         paths = filedialog.askopenfilenames(
@@ -911,7 +910,12 @@ class Launcher:
         if paths and messagebox.askyesno(
             "Install game", f"Install the selected game package in {target[1]}?"
         ):
-            self.task("Installing game files…", lambda: install_apks(self.cli, target, paths))
+            self.task(
+                "Installing game files…",
+                lambda: install_apks(
+                    self.cli, target, paths, version=installed_version(self.session.content)
+                ),
+            )
 
     def restore(self):
         target = self.selection()

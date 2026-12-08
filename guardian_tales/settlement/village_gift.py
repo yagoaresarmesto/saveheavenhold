@@ -7,7 +7,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.campaigns.story_quests import save_profile
 from guardian_tales.heroes.characters import hero_transaction
 from guardian_tales.modes.guild.raid_static import source_tables
@@ -34,7 +33,7 @@ def load_catalog(references):
     if (
         not isinstance(catalog, dict)
         or set(catalog) != {"client", "cooldown_seconds"}
-        or catalog["client"] != CLIENT
+        or catalog["client"] != references.client
         or not integer(catalog["cooldown_seconds"], 31536000, 1)
     ):
         raise ValueError("Invalid village gift mock catalog")

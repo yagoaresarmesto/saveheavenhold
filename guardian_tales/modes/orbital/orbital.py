@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.teams.presets import MAX_REVISION, integer, owned_party_preset
 
 ORBITAL_ENTRY_ROUTE = "/tower-infinity/start-stage"
@@ -99,7 +98,7 @@ def require_no_reward_policy(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "no_rewards"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or value["no_rewards"] is not True
     ):
         raise ValueError("Invalid no-reward Orbital completion policy")
@@ -113,7 +112,7 @@ def load_entry_floors(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "floors"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or not isinstance(value["floors"], list)
         or not 1 <= len(value["floors"]) <= 10000
         or any(not integer(floor, 1) for floor in value["floors"])

@@ -2,7 +2,7 @@
 
 Extract the complete Windows x64 ZIP into a writable folder and double-click **Launcher.exe**. Python, OpenSSL and the dashboard readers are included. Keep the emulator installation and your downloaded game files separate. The launcher stores your profile in **Player data**, next to **Application**.
 
-**First use with your own files.** In **Setup → Game files → Select game folder**, choose your raw device dump. Then select **base.apk and all its matching splits together**, or one complete `.apks` archive. The launcher recognizes `game/com.kakaogames.gdts/files`, `Android/data/com.kakaogames.gdts/files`, and the `files` directory itself. APK manifests and resource versions must identify **Global 3.57.0 (431), ARM64**. KR clients and newer versions require a compatibility update and are rejected before installation.
+**First use with your own files.** In **Setup → Game files → Select game folder**, choose your raw device dump. Then select **base.apk and all its matching splits together**, or one complete `.apks` archive. The launcher recognizes `game/com.kakaogames.gdts/files`, `Android/data/com.kakaogames.gdts/files`, and the `files` directory itself. Use the ARM64 Google Play files for **Global 3.57.0 (431)** or **Global 3.58.0 (433)**. The base APK, splits and resource version must all match.
 
 The launcher copies public game resources, reads the supplied APK metadata without executing it, reconstructs startup tables and gameplay catalogs, and builds the initial and on-demand download archives. It verifies indexed resource hashes and the installed output. Neither a content pack nor an Internet download is needed for this route. Keep roughly twice the dump's resource size free, plus APKs and working space. The selected files remain unchanged; account credentials, preferences and databases are excluded from the resource server.
 
@@ -12,7 +12,7 @@ Missing on-demand resources are listed in `Player data/local/client-data/import-
 
 **Using a prepared pack.** **Select manifest** and **Choose Drive folder** remain available. Unpack a Drive wrapper ZIP first, keep the manifest next to its original ZIP parts, and leave the save ZIP intact. Once both content and an account are ready, the launcher switches to **Play** and opens there on subsequent starts.
 
-**Change an existing installation.** Stop the local session and open **Setup → Game files → Change game files**. Choose **Game folder and APKs** for a fresh device dump or **Prepared content manifest** for a pack. The launcher checks the replacement before switching and keeps your local account. This accepts the same supported Global 3.57.0 (431) build as first-time setup. **Check for updates** in the footer updates the launcher software separately.
+**Change an existing installation.** Stop the local session and open **Setup → Game files → Change game files**. Choose **Game folder and APKs** for a fresh device dump or **Prepared content manifest** for a pack. The launcher checks the replacement before switching and keeps your local account. When switching from 3.57 to 3.58, choose an empty dedicated MuMu instance or one with 3.58 already installed. An empty instance receives the APK set from your new dump when you select **Play**. **Check for updates** in the footer updates the launcher software separately.
 
 If the replacement uses different static game data, the launcher keeps the previous mode settings under `Player data/local/client-data/mode-settings-backups` and restores them when you switch back to matching data.
 
@@ -24,7 +24,7 @@ In **Setup**, the **Game files** row shows the current phase, resource count and
 
 Use the **Play** and **Setup** controls in the header to switch views. The highlighted control marks the current view. Keyboard users can move focus with **Tab** and activate a focused button with **Space**.
 
-**Play on Windows.** Start a dedicated non-main MuMu Player 12 Android 12 instance and leave it at the Android home screen. Select it from the list. If needed, use **Install APK files** to select the matching European Google Play 3.57.0/431 `.apks` archive directly, or select the base APK and its splits together. Choose **Play** to start the local services and open Guardian Tales on that instance once the connection is ready. The game session needs the usual game ports free. The [MuMu bridge](mumu-client.md) temporarily configures the selected instance and restores it on stop.
+**Play on Windows.** Start a dedicated non-main MuMu Player 12 Android 12 instance and leave it at the Android home screen. Select it from the list. If needed, use **Install APK files** to select the matching European Google Play `.apks` archive directly, or select the base APK and its splits together. Choose **Play** to start the local services and open Guardian Tales on that instance once the connection is ready. The game session needs the usual game ports free. The [MuMu bridge](mumu-client.md) temporarily configures the selected instance and restores it on stop.
 
 On startup and when you choose **Refresh MuMu**, the launcher looks for `nx_main/mumu-cli.exe` under both `%ProgramFiles%/Netease/MuMuPlayerGlobal-12.0` and `%ProgramFiles%/Netease/MuMuPlayer`, in that order. A working path saved through **Setup → Locate MuMu** takes priority.
 
@@ -44,7 +44,9 @@ The same manual update steps also work if an older launcher reports `CERTIFICATE
 
 **Launcher icon on older installations.** Checking for updates also updates the window icon. If the original **Launcher.exe** still shows the old icon in File Explorer, close the launcher and copy just **Launcher.exe** from the new ZIP over the original file.
 
-## Verified on Windows with MuMu
+## Verification
+
+On December 8, 2026, a Global 3.58.0 (433) device dump and its base and ARM64 split APKs completed a host-side import. The launcher verified 14,499 resources and 41 reference files and built 1,604 story-map catalogs. This dump lacked 337 optional downloads. The local backend served the 3.58 platform response, guest sign-in, account fetch, static tables and CDN index using a temporary profile. An in-game 3.58 lobby or battle is still unverified.
 
 On December 7, 2026, the raw Global 3.57 dump plus its base/ARM64 APK set completed a host-side import into an isolated profile: 14,852 resource files, 41 references and 1,622 story-map catalogs. The dump omitted 359 on-demand files (mostly optional Japanese/Korean voices and dialogue, plus three content groups); 79 missing video entries had a preserved alternate codec. Hash verification, generated catalog readers, transactional installation, save preservation and automatic APK-install dispatch are checked separately from gameplay. A fresh MuMu/APK playthrough of this import route remains unverified.
 

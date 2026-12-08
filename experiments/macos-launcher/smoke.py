@@ -31,7 +31,11 @@ def check_apks_install(folder):
         bundle.writestr("base.apk", b"base")
         bundle.writestr("split_config.arm64_v8a.apk", b"split")
 
-    with patch("session.LocalDevice") as local_device, patch("session.subprocess.run") as run:
+    with (
+        patch("session.LocalDevice") as local_device,
+        patch("session.subprocess.run") as run,
+        patch("session.inspect_apks"),
+    ):
         device = local_device.return_value
         device.server = ["adb", "-H", "127.0.0.1", "-P", "5037"]
         device.transport = "7"
@@ -69,7 +73,7 @@ def check_apks_install(folder):
                 PACKAGE,
                 *paths,
             ]
-            device.inspect.assert_called_once_with()
+            device.inspect.assert_called_once_with("3.57.0")
 
         run.reset_mock()
         try:
@@ -84,7 +88,7 @@ def check_apks_install(folder):
         device.inspect.reset_mock()
         device.call.return_value = f"package:{PACKAGE}\n".encode()
         assert "already installed" in install_game("adb", "127.0.0.1:16448", archive)
-        device.inspect.assert_called_once_with()
+        device.inspect.assert_called_once_with("3.57.0")
         run.assert_not_called()
 
 
@@ -190,7 +194,9 @@ def check_play_button(preview):
         device.call.side_effect = [(component + "\n").encode(), b"Status: ok\n"]
         preview.start_button.invoke()
         wait_for(lambda: not preview.busy and device.call.call_count == 2)
-        install.assert_called_once_with("adb", device.serial, choose.return_value, device=device)
+        install.assert_called_once_with(
+            "adb", device.serial, choose.return_value, device=device, version="3.57.0"
+        )
         assert device.call.call_args.args[-2:] == ("-n", component)
         assert "opened" in preview.play_status.label.cget("text")
         wait_for(lambda: "Waiting" in preview.connection_label.cget("text"))
@@ -216,7 +222,9 @@ def check_play_button(preview):
                 wait_for(lambda: not preview.busy and device.call.call_count == 2)
                 retained.assert_called_once_with(preview.session.content)
                 choose.assert_not_called()
-                install.assert_called_once_with("adb", device.serial, copied_apks, device=device)
+                install.assert_called_once_with(
+                    "adb", device.serial, copied_apks, device=device, version="3.57.0"
+                )
                 assert start.call_count == 1
                 preview.session.stop()
                 preview.render()
@@ -228,7 +236,7 @@ def check_play_button(preview):
         preview.apk.invoke()
         wait_for(lambda: not preview.busy)
         assert "verified on" in preview.play_status.label.cget("text")
-        device.inspect.assert_called_once_with()
+        device.inspect.assert_called_once_with("3.57.0")
         choose.assert_not_called()
         assert start.call_count == 1
 
@@ -566,8 +574,11 @@ def main():
             # Exercise each worker via the packaged interpreter and a private empty account.
             for path in (preview.session.state, preview.session.content / "reference"):
                 path.mkdir(parents=True)
-            for name in ("manifest.json", "content-manifest.json", "reference/static_data_get.bin"):
+            for name in ("manifest.json", "reference/static_data_get.bin"):
                 (preview.session.content / name).touch()
+            (preview.session.content / "content-manifest.json").write_text(
+                json.dumps({"client": {"version": "3.57.0", "version_code": 431}})
+            )
             (preview.session.content / "import-report.json").write_text(
                 json.dumps({"result": "PASS", "content_id": "test"})
             )

@@ -9,7 +9,7 @@ import json
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from guardian_tales.accounts.snapshots import CLIENT
+from .versions import DEFAULT_VERSION, client_identity
 
 
 def global_value(value):
@@ -20,10 +20,10 @@ def global_value(value):
     )
 
 
-def build_catalogs(tables, directory):
+def build_catalogs(tables, directory, *, version=DEFAULT_VERSION):
     def write(name, value, client=False):
         if client:
-            value = {"client": CLIENT, **value}
+            value = {"client": client_identity(version), **value}
         (directory / (name + "_catalog.json")).write_text(
             json.dumps(value, separators=(",", ":")) + "\n", encoding="utf-8"
         )

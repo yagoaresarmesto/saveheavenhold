@@ -9,7 +9,6 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.runtime.packet_reader import MAX_PACKET
 from guardian_tales.runtime.state_lock import StateLock
 
@@ -59,7 +58,7 @@ def load_selection(references):
         not isinstance(value, dict)
         or set(value)
         != {"client", "variant", "day", "content_date", "period", "raid_sha256"} | MANIFEST_KEYS
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or not integer(value["variant"], 1, 3)
         or not integer(value["day"], 1, 7)
     ):
@@ -189,7 +188,7 @@ def publish_selection(references, variant_id, day, now, previous):
         raise ValueError("Arena static compression did not round trip")
     sha256 = hashlib.sha256(body).hexdigest()
     value = {
-        "client": CLIENT,
+        "client": references.client,
         "variant": variant_id,
         "day": day,
         "content_date": content_date,

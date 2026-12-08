@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.runtime.state_lock import StateLock
 
 from .punchking_static import atomic_write
@@ -93,7 +92,7 @@ def load_selection(references):
         or value.get("round_mode", "auto") not in ROUND_MODES
         or value.get("round_mode", "auto") != "auto"
         and value.get("phase", 1) not in (3, 4)
-        or value["client"] != CLIENT
+        or value["client"] != references.client
         or type(value["season_id"]) is not int
         or value["season_id"] != 1
         or not isinstance(value["base_sha256"], str)
@@ -447,7 +446,7 @@ def _publish(
         raise ValueError("Guild War static compression round trip failed")
     sha256 = hashlib.sha256(body).hexdigest()
     value = {
-        "client": CLIENT,
+        "client": references.client,
         "season_id": 1,
         "period": period,
         "base_sha256": hashlib.sha256(source).hexdigest(),

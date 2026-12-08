@@ -545,7 +545,7 @@ class LauncherPlayTests(unittest.TestCase):
             patch.object(sessions, "install_apks") as install,
         ):
             self.session.start(self.cli, self.target, self.status)
-        install.assert_called_once_with(self.cli, self.target, packages)
+        install.assert_called_once_with(self.cli, self.target, packages, version="3.57.0")
         self.assertIn("game", self.session.workers)
 
     def test_play_opens_only_the_selected_package_after_readiness(self):
@@ -574,6 +574,22 @@ class LauncherPlayTests(unittest.TestCase):
         self.assertEqual(set(self.session.workers), {"game", "cdn"})
         self.assertEqual(self.session.panel_port, 19658)
         self.connect.assert_not_called()
+        self.session.stop()
+
+    def test_device_build_must_match_the_selected_game_files(self):
+        self.session.content.mkdir()
+        (self.session.content / "content-manifest.json").write_text(
+            json.dumps({"client": {"version": "3.58.0", "version_code": 433}})
+        )
+        self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
+        with self.assertRaisesRegex(SessionIssue, r"3\.58\.0 \(build 433\)"):
+            self.session.start(self.cli, self.target, self.status)
+        self.assertFalse(self.session.workers)
+        self.device.adb.return_value = b"versionName=3.58.0\nversionCode=433"
+        self.session.start(self.cli, self.target, self.status)
+        bridge = next(c.args[1] for c in self.session.spawn.call_args_list if c.args[0] == "bridge")
+        self.assertEqual(bridge[bridge.index("--client-version") + 1], "3.58.0")
+        sessions.preflight.assert_called_once_with(self.session.cert, 18081, "3.58.0")
         self.session.stop()
 
     def test_app_launch_failure_keeps_session_and_retries_only_the_app(self):
@@ -650,7 +666,9 @@ class LauncherDeviceTests(unittest.TestCase):
                 archive.writestr("split_config.arm64_v8a.apk", b"arm64")
                 archive.writestr("metadata.json", b"{}")
                 archive.writestr("base.apk", b"base")
-            self.assertIn("verified", install_apks("cli", (2, "Test"), [str(bundle)]))
+            with patch("guardian_tales.content.dump_import.inspect_apks") as inspect:
+                self.assertIn("verified", install_apks("cli", (2, "Test"), [str(bundle)]))
+                self.assertEqual(inspect.call_args.kwargs["expected_version"], "3.57.0")
         self.assertEqual(len(installed), 2)
         self.assertFalse(any(p.exists() for p in installed))
 
@@ -680,7 +698,23 @@ class LauncherDeviceTests(unittest.TestCase):
         device = Mock()
         connect.return_value = device
         device.adb.side_effect = [b"", b"Success", b"versionName=3.57.0\nversionCode=431 minSdk=28"]
-        install_apks("cli", (2, "Test"), ["base.apk", "arm64.apk"])
+        with patch("guardian_tales.content.dump_import.inspect_apks"):
+            install_apks("cli", (2, "Test"), ["base.apk", "arm64.apk"])
         device.adb.assert_any_call(
             "install-multiple", "--pkg", "com.kakaogames.gdts", "base.apk", "arm64.apk"
         )
+
+    @patch("guardian_tales.launcher.session.connect_device")
+    def test_mismatched_selection_is_rejected_before_install(self, connect):
+        device = connect.return_value
+        device.adb.return_value = b""
+        with (
+            patch(
+                "guardian_tales.content.dump_import.inspect_apks",
+                side_effect=ValueError("Mismatched game files"),
+            ) as inspect,
+            self.assertRaisesRegex(ValueError, "Mismatched game files"),
+        ):
+            install_apks("cli", (2, "Test"), ["old.apk"], version="3.58.0")
+        inspect.assert_called_once_with(["old.apk"], expected_version="3.58.0")
+        device.adb.assert_called_once_with("shell", "pm", "path", PACKAGE, check=False)

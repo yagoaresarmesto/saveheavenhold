@@ -4,8 +4,6 @@
 import json
 import time
 
-from guardian_tales.accounts.snapshots import CLIENT
-
 from .village import MAX_REVISION, MAX_TIME, current_village, integer
 
 ROUTE = "/lobby-village/remove-obstacle"
@@ -26,7 +24,7 @@ def load_catalog(references):
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "regenerating_specs"}
-        or value["client"] != CLIENT
+        or value["client"] != references.client
     ):
         raise ValueError("Invalid village obstacle mock catalog")
     specs = value["regenerating_specs"]

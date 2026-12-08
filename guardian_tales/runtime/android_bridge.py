@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from guardian_tales.content.versions import DEFAULT_VERSION, GLOBAL_BUILDS
+
 from .client_cert import HOSTS
 from .state_lock import StateLock
 
@@ -127,7 +129,14 @@ class Device:
         )
 
 
-def preflight(directory, cdn_port):
+def matches_game_build(package, version):
+    return bool(
+        re.search(rf"\bversionName={re.escape(version)}(?=\s|$)", package)
+        and re.search(rf"\bversionCode={GLOBAL_BUILDS[version]}(?=\s|$)", package)
+    )
+
+
+def preflight(directory, cdn_port, version=DEFAULT_VERSION):
     directory = Path(directory)
     ca_files = list(directory.glob("*.0"))
     if len(ca_files) != 1 or not re.fullmatch(r"[0-9a-f]{8}\.0", ca_files[0].name):
@@ -145,10 +154,10 @@ def preflight(directory, cdn_port):
                         "Received a substituted certificate; check local TLS inspection"
                     )
     with urlopen("http://127.0.0.1:17657/health", timeout=5) as response:
-        if json.load(response).get("service") != "Guardian Tales 3.57.0 local":
+        if json.load(response).get("service") != f"Guardian Tales {version} local":
             raise ValueError("The local backend is not ready")
     request = Request(
-        f"http://127.0.0.1:{cdn_port}/master-global-v3.57.0/Android.index", method="HEAD"
+        f"http://127.0.0.1:{cdn_port}/master-global-v{version}/Android.index", method="HEAD"
     )
     with urlopen(request, timeout=5) as response:
         if response.status != 200 or int(response.headers["Content-Length"]) <= 0:
@@ -157,11 +166,12 @@ def preflight(directory, cdn_port):
 
 
 class Bridge:
-    def __init__(self, device, directory, cert_dir, cdn_port):
+    def __init__(self, device, directory, cert_dir, cdn_port, version=DEFAULT_VERSION):
         self.device = device
         self.directory = Path(directory).resolve()
         self.cert_dir = Path(cert_dir).resolve()
         self.cdn_port = cdn_port
+        self.version = version
         self.state = self.directory / "session.json"
         self.record = json.loads(self.state.read_text()) if self.state.exists() else {}
 
@@ -182,15 +192,17 @@ class Bridge:
     def start(self):
         if self.record.get("active"):
             raise ValueError("A previous bridge needs restoration; use android-bridge restore")
-        ca = preflight(self.cert_dir, self.cdn_port)
+        ca = preflight(self.cert_dir, self.cdn_port, self.version)
         d = self.device
         d.check()
         command([d.adb_path, "connect", serial(d.info())])
         if d.adb("shell", "getprop", "ro.build.version.release").strip() != b"12":
             raise ValueError("This bridge currently supports Android 12 only")
         package = d.adb("shell", "dumpsys", "package", PACKAGE).decode(errors="replace")
-        if not re.search(r"versionName=3\.57\.0\s", package):
-            raise ValueError("Install the matching Guardian Tales 3.57.0 APK first")
+        if not matches_game_build(package, self.version):
+            raise ValueError(
+                f"Install Guardian Tales {self.version} ({GLOBAL_BUILDS[self.version]}) to match the selected game files."
+            )
         mappings = d.adb("reverse", "--list").decode().split()
         if any("tcp:" + str(port) in mappings for port in (10100, 10500, 17657, 18080)):
             raise ValueError("Required Android reverse ports are already in use")
@@ -379,6 +391,7 @@ def main(argv=None):
     parser.add_argument("--cert-dir", type=Path, default=Path("local/client-tls"))
     parser.add_argument("--session-dir", type=Path, default=Path("local/android-bridge"))
     parser.add_argument("--cdn-port", type=int, default=18080)
+    parser.add_argument("--client-version", choices=GLOBAL_BUILDS, default=DEFAULT_VERSION)
     parser.add_argument("--minutes", type=float, default=500)
     args = parser.parse_args(argv)
     if not 1 <= args.cdn_port <= 65535 or not 0 < args.minutes <= 500:
@@ -393,6 +406,7 @@ def main(argv=None):
                 directory,
                 args.cert_dir,
                 args.cdn_port,
+                args.client_version,
             )
             if args.action == "restore":
                 bridge.restore()

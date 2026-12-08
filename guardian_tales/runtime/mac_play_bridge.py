@@ -4,6 +4,8 @@
 import re
 import time
 
+from guardian_tales.content.versions import DEFAULT_VERSION
+
 from .android_bridge import CERTS, HOSTS, HOSTS_FILE, PACKAGE, Bridge, command
 from .mac_bridge import port_pairs
 
@@ -58,8 +60,8 @@ class MacMuMuDevice:
         if self.root_setting() != enabled:
             raise ValueError("Enable Root Access for the selected MuMu instance and restart it")
 
-    def check_prerequisites(self):
-        if self.connection.inspect() != "12":
+    def check_prerequisites(self, version=DEFAULT_VERSION):
+        if self.connection.inspect(version) != "12":
             raise ValueError("Stock-client play requires a dedicated MuMu Android 12 instance")
         self.set_root(True)
         paths = self.connection.call("shell", "pm", "path", PACKAGE)
@@ -76,8 +78,8 @@ class MacMuMuDevice:
 
 
 class MacPlayBridge(Bridge):
-    def __init__(self, directory, connection, cert_dir, cdn_port):
-        super().__init__(MacMuMuDevice(connection), directory, cert_dir, cdn_port)
+    def __init__(self, directory, connection, cert_dir, cdn_port, version=DEFAULT_VERSION):
+        super().__init__(MacMuMuDevice(connection), directory, cert_dir, cdn_port, version)
         if self.record.get("active") and self.record.get("mac_firewall_table") != FIREWALL_TABLE:
             raise ValueError("The recovery record uses a different Mac firewall table")
 
@@ -86,7 +88,7 @@ class MacPlayBridge(Bridge):
         super().save()
 
     def start(self):
-        self.device.check_prerequisites()
+        self.device.check_prerequisites(self.version)
         ca = super().start()
         self.check_ready(ca)
 
@@ -133,10 +135,10 @@ class MacPlayBridge(Bridge):
             if root(f"cat {namespace}{HOSTS_FILE}") != hosts:
                 raise ValueError("Android apps cannot see local game routing")
 
-        connection.check_health()
+        connection.check_health(self.version)
         response = connection.call(
             "exec-out",
-            r"{ printf 'HEAD /master-global-v3.57.0/Android.index HTTP/1.0\r\nHost: localhost\r\n\r\n'; "
+            rf"{{ printf 'HEAD /master-global-v{self.version}/Android.index HTTP/1.0\r\nHost: localhost\r\n\r\n'; "
             "sleep 2; } | toybox nc -w 5 -W 4 127.0.0.1 18080",
         )
         header, separator, _ = response.partition(b"\r\n\r\n")
