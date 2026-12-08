@@ -137,6 +137,20 @@ def ready_device(adb, serial, *, app=None, bundle=None, start_stopped=False):
             raise ValueError("The selected MuMu instance moved or was removed. Refresh MuMu.")
         return rows[0]
 
+    # MuMu's ADB treats an explicit -H 127.0.0.1 as a remote server and cannot
+    # start it. The hostless listen socket starts or reuses the local daemon.
+    try:
+        reply = subprocess.run(
+            [adb, "-L", "tcp:5037", "start-server"], capture_output=True, text=True, timeout=15
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(
+            "The local ADB server did not respond on port 5037 within 15 seconds."
+        ) from error
+    if reply.returncode:
+        detail = reply.stderr.strip() or reply.stdout.strip()
+        raise ValueError(f"Could not start the local ADB server on port 5037. {detail}".strip())
+
     deadline = time.monotonic() + 90
     last_error = "Android is still starting."
     while time.monotonic() < deadline:
