@@ -17,10 +17,9 @@ def create_tables(db):
 
 
 def load_catalog(references):
-    path = references.directory / "village_obstacle_mock_catalog.json"
-    if not path.is_file() or path.stat().st_size > 65536:
+    value = references.optional_catalog("village_obstacle_mock_catalog.json", 65536)
+    if value is None:
         raise ValueError("Obstacle removal requires an explicit regenerating-obstacle mock catalog")
-    value = references.json(path.name)
     if (
         not isinstance(value, dict)
         or set(value) != {"client", "regenerating_specs"}

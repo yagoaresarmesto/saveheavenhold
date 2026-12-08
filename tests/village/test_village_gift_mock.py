@@ -8,10 +8,14 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.content.reference import ReferenceData
+from guardian_tales.modes.guild.raid_static import compress, digest
 from guardian_tales.runtime.bootstrap import BootstrapSession
 from guardian_tales.settlement.village import MAX_REVISION, current_village
 from guardian_tales.settlement.village import ROUTE as HARVEST
 from guardian_tales.settlement.village_gift import ROUTE
+from guardian_tales.settlement.village_obstacle import ROUTE as REMOVE_OBSTACLE
+from tests.guild.test_guild_meteor import install_static_reference
 from tests.village.test_village_harvest import NOW, VillageFixture
 
 TODAY = datetime.fromtimestamp(NOW, timezone.utc)
@@ -31,6 +35,41 @@ class VillageGiftMockTests(VillageFixture, unittest.TestCase):
 
     def call(self, body=None, route=ROUTE, sequence=111, now=NOW):
         return super().call(body, route, sequence, now)
+
+    def test_versioned_village_without_sidecars_pays_gift_and_regenerates_vending_machine(self):
+        table = json.dumps(
+            {
+                "Constants": {"PrincessPresentCandidate": 9999, "PrincessPresentInterval": 360},
+                "Candidate": [{"GroupId": 9999, "ItemId": 70001, "Amount": 1000, "Probability": 1}],
+                "LobbyBuildings": [{"Id": 321002, "BuildingType": "Obstacle", "RegenTime": 57600}],
+            }
+        )
+        data = compress(f"lobbyvillage\n{table}\n1\n{digest(table.encode())}\n".encode())
+        installed = self.root / "installed"
+        ref = install_static_reference(installed, data)
+        path = installed / "content-manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["content_id"] = "global-3.58.0-device-dump"
+        path.write_text(json.dumps(manifest))
+        self.store.account.references = ReferenceData(ref)
+        self.initial["Buildings"].append({"Id": 4, "SpecId": 321002, "Status": 0, "EndTime": 0})
+        self.save_village(self.initial)
+
+        gift = self.call()
+        self.assertEqual(gift["AddedItems"], [{"Id": 0, "ItemId": 70001, "Amount": 1000}])
+        self.assertEqual(
+            datetime.fromisoformat(gift["UserLobbyVillage"]["NextGiftTime"]),
+            TODAY + timedelta(hours=6),
+        )
+        self.assertNotIn("AddedItems", self.call())
+        machine = self.call({"buildingId": 4}, REMOVE_OBSTACLE, 112)
+        self.assertEqual(set(machine), {"UserLobbyVillage"})
+        self.assertEqual(
+            machine["UserLobbyVillage"]["Buildings"][-1],
+            {"Id": 4, "SpecId": 321002, "Status": 3, "EndTime": NOW + 57600},
+        )
+        self.assertEqual(self.call({"buildingId": 4}, REMOVE_OBSTACLE, 112), machine)
+        self.assertFalse(any(ref.glob("*_catalog.json")))
 
     def test_only_village_gift_timer_and_revision_change_without_any_reward_fields(self):
         profile = self.store.account.profile()

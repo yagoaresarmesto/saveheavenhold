@@ -26,10 +26,9 @@ def create_tables(db):
 
 
 def load_catalog(references):
-    path = references.directory / "village_gift_mock_catalog.json"
-    if not path.is_file() or path.stat().st_size > 4096:
+    catalog = references.optional_catalog("village_gift_mock_catalog.json", 4096)
+    if catalog is None:
         raise ValueError("Village gifts require an explicit no-reward mock catalog")
-    catalog = references.json(path.name)
     if (
         not isinstance(catalog, dict)
         or set(catalog) != {"client", "cooldown_seconds"}
