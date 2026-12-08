@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the verified ZIP as a macOS release"
+        description: "Publish the ZIP already tested on main (skip the macOS build)"
         type: boolean
         default: false
 
@@ -25,12 +25,9 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/main' && !inputs.publish)
     runs-on: macos-15
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.package.outputs.version }}
-      archive: ${{ steps.package.outputs.archive }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +40,6 @@ jobs:
           archive="Guardian-Tales-Local-Launcher-${version}-macOS-arm64.zip"
           bash experiments/macos-launcher/build.sh "$RUNNER_TEMP/mac-launcher"
           test -s "$RUNNER_TEMP/mac-launcher/$archive"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - name: Test relocated application and portable dependencies
         env:
@@ -65,24 +61,78 @@ jobs:
           name: macos-launcher-arm64
           path: ${{ runner.temp }}/mac-launcher/${{ steps.package.outputs.archive }}
           if-no-files-found: error
+          overwrite: true
 
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
-    needs: build
     runs-on: ubuntu-latest
+    concurrency: publish-macos-${{ github.sha }}
     permissions:
+      actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Find the successful main build for this commit
+        id: source
+        run: |
+          run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/macos-launcher.yml/runs" \
+            -f branch=main -f event=push -f status=success -f head_sha="$GITHUB_SHA" -F per_page=1)
+          if ! jq -e '.workflow_runs | length == 1' <<< "$run" >/dev/null; then
+            echo "::error::No successful macOS push build for $GITHUB_SHA. Finish or rerun its main build, then publish again."
+            exit 1
+          fi
+          jq -r '.workflow_runs[0] | "id=\(.id)\nbuild=\(.run_number)"' <<< "$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.id }}
           name: macos-launcher-arm64
-      - name: Publish the verified macOS package
+          path: package
+      - name: Verify the package and publish the original ZIP
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-          ARCHIVE: ${{ needs.build.outputs.archive }}
+          BUILD: ${{ steps.source.outputs.build }}
         run: |
-          gh release create "launcher-mac-$GITHUB_RUN_NUMBER" "$ARCHIVE" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "macOS launcher $VERSION (build $GITHUB_RUN_NUMBER)" \
-            --notes "Apple Silicon launcher and local backend from main ($GITHUB_SHA). Download and extract the ZIP on macOS 13 or later. This build uses an ad-hoc signature."
+          shopt -s nullglob
+          files=(package/*.zip)
+          if (( ${#files[@]} != 1 )); then
+            echo "::error::Expected one tested launcher ZIP."
+            exit 1
+          fi
+          archive=${files[0]}
+          version=$(python3 - "$archive" "$BUILD" <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          archive = Path(sys.argv[1])
+          with zipfile.ZipFile(archive) as package:
+              info = plistlib.loads(package.read("Guardian Tales - Local Launcher.app/Contents/Info.plist"))
+          version = info["CFBundleShortVersionString"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", version):
+              sys.exit("Invalid launcher version in Info.plist")
+          if info["GTReleaseBuild"] != int(sys.argv[2]):
+              sys.exit("Launcher build does not match the tested run")
+          if archive.name != f"Guardian-Tales-Local-Launcher-{version}-macOS-arm64.zip":
+              sys.exit("ZIP filename does not match the bundled version")
+          print(version)
+          PY
+          )
+          tag="launcher-mac-$BUILD"
+          title="macOS launcher $version (build $BUILD)"
+          if existing=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag"); then
+            digest="sha256:$(sha256sum "$archive" | cut -d' ' -f1)"
+            if jq -e --arg title "$title" --arg name "${archive##*/}" --arg digest "$digest" \
+              '.name == $title and (.draft or .prerelease | not) and any(.assets[]; .name == $name and .digest == $digest)' \
+              <<< "$existing" >/dev/null; then
+              echo "$tag already contains the verified ZIP."
+              exit 0
+            fi
+            echo "::error::Release $tag already exists with different metadata or content."
+            exit 1
+          fi
+          gh release create "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest=false --title "$title" \
+            --notes "Apple Silicon launcher and local backend from main ($GITHUB_SHA), verified in macOS build $BUILD. Download and extract the ZIP on macOS 13 or later. This build uses an ad-hoc signature."
