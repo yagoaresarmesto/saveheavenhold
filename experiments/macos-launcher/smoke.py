@@ -297,10 +297,26 @@ def check_instance_list(folder):
         with TestCase().assertRaisesRegex(ValueError, "Out of disk space"):
             create_instance(app)
 
-    with patch("session.LocalDevice") as device, patch("session.time.sleep"):
+    with (
+        patch("session.subprocess.run", return_value=reply({})) as start,
+        patch("session.LocalDevice") as device,
+        patch("session.time.sleep"),
+    ):
         device.return_value.call.side_effect = [RuntimeError("offline"), b"0", b"1"]
         assert ready_device("adb", "127.0.0.1:16448") is device.return_value
+        start.assert_called_once_with(
+            ["adb", "-L", "tcp:5037", "start-server"], capture_output=True, text=True, timeout=15
+        )
         assert device.call_count == 3
+
+    with patch("session.subprocess.run") as start, patch("session.LocalDevice") as connect:
+        start.return_value = subprocess.CompletedProcess([], 1, "", "Address already in use")
+        with TestCase().assertRaisesRegex(ValueError, "5037.*Address already in use"):
+            ready_device("adb", "127.0.0.1:16448")
+        start.side_effect = subprocess.TimeoutExpired("start-server", 15)
+        with TestCase().assertRaisesRegex(ValueError, "5037.*15 seconds"):
+            ready_device("adb", "127.0.0.1:16448")
+        connect.assert_not_called()
 
     stale, current = "127.0.0.1:26720", "127.0.0.1:26721"
 
@@ -308,6 +324,7 @@ def check_instance_list(folder):
         return [(3, "Launcher", "/selected", port), (4, "Other", "/other", stale)]
 
     with (
+        patch("session.subprocess.run", return_value=reply({})),
         patch(
             "session.mumu_instances",
             side_effect=[
@@ -326,6 +343,7 @@ def check_instance_list(folder):
         assert [c.args[1] for c in connect.call_args_list] == [stale, current]
 
     with (
+        patch("session.subprocess.run", return_value=reply({})),
         patch("session.mumu_instances", return_value=instances(current)),
         patch("session.LocalDevice") as connect,
     ):
