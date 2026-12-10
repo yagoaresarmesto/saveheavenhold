@@ -23,6 +23,22 @@ def unpad(data):
     return data[:-padding]
 
 
+def decode_resource(source, key, *, max_size):
+    if len(key) != 32 or not 32 <= len(source) <= max_size or len(source) % 16:
+        raise ValueError("Invalid encrypted resource envelope")
+    decryptor = cipher(key, source[:16]).decryptor()
+    padded = decryptor.update(source[16:]) + decryptor.finalize()
+    compressed = unpad(padded)
+    inflater = zlib.decompressobj(-15)
+    try:
+        raw = inflater.decompress(compressed, max_size + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid encrypted resource compression") from error
+    if len(raw) > max_size or not inflater.eof or inflater.unused_data:
+        raise ValueError("Invalid encrypted resource length")
+    return raw
+
+
 def decrypt(data):
     if not 32 <= len(data) <= MAX_DECODED or len(data) % 16:
         raise ValueError("Invalid encrypted resource envelope")
@@ -31,16 +47,7 @@ def decrypt(data):
     if revision < 0:
         raise ValueError("Invalid resource revision")
     key = hashlib.sha256(("kongstudios" + str(revision)).encode()).digest()
-    reader = cipher(key, iv).decryptor()
-    compressed = unpad(reader.update(data[16:]) + reader.finalize())
-    inflater = zlib.decompressobj(-15)
-    try:
-        raw = inflater.decompress(compressed, MAX_DECODED + 1)
-    except zlib.error as error:
-        raise ValueError("Invalid encrypted resource compression") from error
-    if len(raw) > MAX_DECODED or not inflater.eof or inflater.unused_data:
-        raise ValueError("Invalid encrypted resource length")
-    return revision, raw
+    return revision, decode_resource(data, key, max_size=MAX_DECODED)
 
 
 def apk_metadata(resource, library):

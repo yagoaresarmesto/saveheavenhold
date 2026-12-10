@@ -3,7 +3,6 @@
 
 import json
 
-from guardian_tales.administration import andras_trial
 from guardian_tales.settlement.village import MAX_REVISION, integer
 
 from .characters import hero_transaction, owned_character
@@ -48,7 +47,7 @@ def reset_spec(heroes, spec_id):
     return ordinary[0]
 
 
-def reset_changes(user, hero, heroes, references):
+def reset_changes(user, hero, heroes):
     """Plan the changes for one owned hero without modifying the save."""
     ident = hero["Id"]
     slots = user.get("TrainingSlots", {})
@@ -56,13 +55,6 @@ def reset_changes(user, hero, heroes, references):
         not isinstance(slot, dict) or slot.get("CharacterId") == ident for slot in slots.values()
     ):
         raise ValueError("Remove the hero from the Training Room before resetting")
-    trial = andras_trial.load(references)
-    if (
-        trial
-        and trial["active"]
-        and (trial["owner_id"], trial["inventory_id"]) == (user["Id"], ident)
-    ):
-        raise ValueError("Disable the experimental Andras trial before resetting her")
     spec_id = hero.get("CharacterId")
     if not integer(spec_id, minimum=1):
         raise ValueError("Invalid saved hero specification")
@@ -102,7 +94,7 @@ def reset(account, body, operation_id, *, heroes=None):
         hero = owned_character(user, ident)
         if heroes is None:
             heroes, _ = catalog(account.references.read_bytes("static_data_get.bin"))
-        changes = reset_changes(user, hero, heroes, account.references)
+        changes = reset_changes(user, hero, heroes)
         if changes:
             if not integer(user.get("Cas"), MAX_REVISION - 1):
                 raise ValueError("Invalid saved user revision")

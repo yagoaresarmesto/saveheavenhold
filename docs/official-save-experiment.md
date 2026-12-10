@@ -59,7 +59,7 @@ changes remain; no new API errors were observed and integrity passed. The owner
 reports a missing leader skill in the variant; this and combat checks remain open.
 The full Windows run passes all 1,090
 tests, with formatting, lint and indexed repository/link checks passing too.
-See the [commands and trial scope](reference-data.md#experimental-andras-myth-view).
+This prototype is retired. See the [compatibility note](reference-data.md#experimental-andras-myth-view).
 
 The subsequent activated-growth prototype retains all 248 original awakening
 bits and projects the 52-node extension already open, reusing the existing

@@ -267,7 +267,7 @@ class HeroEditor(GameSaveEditor):
         if account.needs_prologue():
             return {"reason": "Complete the prologue before resetting a hero."}
         try:
-            changes = hero_reset.reset_changes(user, hero, self.specs, account.references)
+            changes = hero_reset.reset_changes(user, hero, self.specs)
         except ValueError as exc:
             return {"reason": str(exc)}
         if not changes:

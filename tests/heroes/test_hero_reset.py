@@ -128,7 +128,7 @@ class HeroResetTests(VillageFixture, unittest.TestCase):
                 self.call(mismatch, ROUTE)
         self.assertEqual(self.db.total_changes, writes)
 
-    def test_rejects_invalid_unowned_training_and_experimental_selections(self):
+    def test_rejects_invalid_unowned_and_training_selections(self):
         before = self.store.account.profile()
         for body in (
             {},
@@ -139,21 +139,16 @@ class HeroResetTests(VillageFixture, unittest.TestCase):
         ):
             with self.assertRaises(PacketError):
                 self.call(body, ROUTE)
-        trial = dict(
-            version=1,
-            active=True,
-            generation=1,
-            owner_id=before["User"]["Id"],
-            inventory_id=7,
-            source_sha256="0" * 64,
-        )
-        (self.references / "andras_myth_trial.json").write_text(json.dumps(trial))
-        self.session.andras_trial_selection = trial
-        with self.assertRaisesRegex(PacketError, "Disable the experimental Andras trial"):
-            self.call(self.body, ROUTE)
         self.assertEqual(self.store.account.profile(), before)
         self.assertEqual(
             self.db.execute("SELECT count(*) FROM hero_reset_requests").fetchone(), (0,)
+        )
+
+    def test_retired_trial_selection_does_not_block_normal_reset(self):
+        (self.references / "andras_myth_trial.json").write_text('{"active": true}')
+        self.call(self.body, ROUTE)
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM hero_reset_requests").fetchone(), (1,)
         )
 
     def test_receipt_failure_and_revision_overflow_leave_all_development_untouched(self):

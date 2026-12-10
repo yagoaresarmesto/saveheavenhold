@@ -77,10 +77,10 @@ def patch_archive(path, bundle):
 
 def build(source_root, directory, source_index, key):
     """Prepare a bundle, its on-demand ZIP and the matching encrypted index."""
-    from guardian_tales.administration.andras_trial_labels import cipher, decode_resource
+    from guardian_tales.content.dump_codec import cipher, decode_resource
 
     raw = source_index.read_bytes()
-    plain = decode_resource(raw, key).decode()
+    plain = decode_resource(raw, key, max_size=8 * 1024 * 1024).decode()
     source = (source_root / BUNDLE).read_bytes()
     patched = patch_bundle(source)
     if not patched:
@@ -99,7 +99,7 @@ def build(source_root, directory, source_index, key):
     iv = raw[:16]
     encryptor = cipher(key, iv).encryptor()
     sealed = iv + encryptor.update(compressed + bytes([padding]) * padding) + encryptor.finalize()
-    if decode_resource(sealed, key) != decoded:
+    if decode_resource(sealed, key, max_size=8 * 1024 * 1024) != decoded:
         raise ValueError("Clash client index did not round-trip")
     manifest = {"source_index": hashlib.sha256(raw).hexdigest(), "files": {}}
     for relative, content in (

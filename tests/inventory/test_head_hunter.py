@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 """An optional weapon copy has isolated definitions, receipts and targeted undo."""
 
+import base64
 import copy
 import hashlib
 import io
 import json
 import sqlite3
+import tempfile
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from guardian_tales.__main__ import main
 from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.administration.admin_test_items import grant_test_pin
-from guardian_tales.administration.andras_trial_growth import LEADER
 from guardian_tales.administration.head_hunter import grant, history, remove
 from guardian_tales.administration.head_hunter_static import (
     ACTION,
@@ -24,23 +26,47 @@ from guardian_tales.administration.head_hunter_static import (
     VARIANT,
     active_spec,
 )
+from guardian_tales.content.native_rows import binary_rows, pack_rows
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.inventory.items import inventory_item
-from guardian_tales.modes.guild.raid_static import decode, records
+from guardian_tales.modes.guild.raid_static import compress, decode, digest, records
+from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore
 from guardian_tales.runtime.protocol import PacketError
 from guardian_tales.runtime.state_lock import StateLock
-from tests.account import test_andras_trial as fixture
 from tests.account.test_admin_test_items import source_body
-from tests.account.test_snapshots import request
+from tests.account.test_snapshots import request, synthetic_snapshot
 
 
 class HeadHunterTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = fixture.AndrasTrialTests()
-        self.addCleanup(self.fixture.doCleanups)
-        self.fixture.setUp()
-        f = self.fixture
-        self.state, self.refs, self.db = f.state, f.refs, f.db
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.refs = self.root / "reference"
+        self.refs.mkdir()
+        self.db = self.enterContext(closing(sqlite3.connect(self.state / "server.sqlite3")))
+        self.store = GuestStore(self.db, self.refs)
+        self.session = BootstrapSession(self.store)
+        self.session.signed_in = True
+        snapshot = synthetic_snapshot()
+        profile = snapshot["profile"]
+        profile["User"]["Characters"][0]["CharacterId"] = 490
+        self.target = profile["User"]["Characters"][0]["Id"]
+        with self.db:
+            self.db.execute("UPDATE local_account SET profile=? WHERE id=1", (json.dumps(profile),))
+            self.db.execute(
+                "INSERT INTO imported_account VALUES(1,?,?,?,?)",
+                ("synthetic", "synthetic", json.dumps(snapshot["startup_reads"]), "{}"),
+            )
+        self.catalog = {
+            "heroes": [
+                dict(Id=490, OriginId=488, Class="demon_slayer", Options=[dict(OptionId=320488)])
+            ],
+            "items": [],
+            "options": [],
+            "battleactions": [dict(Name="RoleDemonSlayer", ModifierBase=0.25)],
+            "__checksum__": "source",
+        }
         self.source = self.refs / "static_data_get.bin"
         self.enterContext(
             patch(
@@ -66,11 +92,11 @@ class HeadHunterTests(unittest.TestCase):
             StaticOptions=[dict(OptionId=310488, Level=1), dict(OptionId=340488, Level=4)],
             EngraveRandomOptions=[dict(OptionId=104, Level=45)],
         )
-        f.tables["items"].append(weapon)
+        self.catalog["items"].append(weapon)
         pin_tables = records(decode(source_body()))[1]
-        f.tables["items"].extend(json.loads(pin_tables["items"][1]))
-        f.tables["options"].extend(json.loads(pin_tables["options"][1]))
-        f.tables["options"].append(
+        self.catalog["items"].extend(json.loads(pin_tables["items"][1]))
+        self.catalog["options"].extend(json.loads(pin_tables["options"][1]))
+        self.catalog["options"].append(
             dict(
                 Id=310488,
                 Name="demon_slayer_cwp_option",
@@ -81,18 +107,21 @@ class HeadHunterTests(unittest.TestCase):
                 AddModifierMultiplier=0.2,
             )
         )
-        f.heroes[0]["CompatibleWeapons"] = {"default": ["staff"]}
+        self.catalog["heroes"][0]["CompatibleWeapons"] = {"default": ["staff"]}
         # Keep JSON and native lookup tables consistent in this synthetic pack.
-        f.tables["heroes-bin"] = fixture.pack_rows(
-            [(h["Id"], i + 1, json.dumps(h).encode()) for i, h in enumerate(f.heroes)]
+        self.catalog["heroes-bin"] = pack_rows(
+            [(h["Id"], i + 1, json.dumps(h).encode()) for i, h in enumerate(self.catalog["heroes"])]
         )
-        role = next(r for r in f.tables["battleactions"] if r["Name"] == "RoleDemonSlayer")
+        role = next(r for r in self.catalog["battleactions"] if r["Name"] == "RoleDemonSlayer")
         role.update(UseScript=True, CwpOptionId=310488)
-        f.tables["battleactions-bin"] = fixture.pack_rows(
-            [(i, i + 100, json.dumps(r).encode()) for i, r in enumerate(f.tables["battleactions"])]
+        self.catalog["battleactions-bin"] = pack_rows(
+            [
+                (i, i + 100, json.dumps(r).encode())
+                for i, r in enumerate(self.catalog["battleactions"])
+            ]
         )
-        f.tables["heroes2"] = []
-        f.tables["battlestyles"] = {
+        self.catalog["heroes2"] = []
+        self.catalog["battlestyles"] = {
             "BattleClasses": [],
             "BattleStyles": [
                 dict(
@@ -108,7 +137,7 @@ class HeadHunterTests(unittest.TestCase):
                 )
             ],
         }
-        f.write_source()
+        self.write_source()
         enhance = dict(
             client=CLIENT,
             free=True,
@@ -147,6 +176,16 @@ class HeadHunterTests(unittest.TestCase):
         user["Characters"][0]["Weapon1"] = self.source_id
         self.save(profile)
 
+    def write_source(self):
+        text = ""
+        for name, value in self.catalog.items():
+            content = value if name.endswith("-bin") else json.dumps(value)
+            raw = base64.b64decode(content) if name.endswith("-bin") else content.encode()
+            text += f"{name}\n{content}\n31\n{digest(raw)}\n"
+        self.original = compress(text.encode())
+        (self.refs / "static_data_get.bin").write_bytes(self.original)
+        (self.refs / "static_data_check.bin").write_text('{"UpToDate":true}')
+
     def profile(self):
         return json.loads(
             self.db.execute("SELECT profile FROM local_account WHERE id=1").fetchone()[0]
@@ -162,7 +201,7 @@ class HeadHunterTests(unittest.TestCase):
     def fetch(self, route="/static-data/get", body=None, sequence=1):
         packet = request(route, body or {})
         packet["sequence_id"] = sequence
-        return self.fixture.session.handle(packet).body
+        return self.session.handle(packet).body
 
     def tables(self):
         return records(decode(self.fetch()))[1]
@@ -235,8 +274,8 @@ class HeadHunterTests(unittest.TestCase):
                 Options=[dict(OptionId=320488), dict(OptionId=310488)],
             ),
         )
-        old_binary = fixture.binary_rows(before["battleactions-bin"][1], require_id=False)
-        new_binary = fixture.binary_rows(after["battleactions-bin"][1], require_id=False)
+        old_binary = binary_rows(before["battleactions-bin"][1], require_id=False)
+        new_binary = binary_rows(after["battleactions-bin"][1], require_id=False)
         self.assertEqual(new_binary[:-1], old_binary)
         self.assertEqual(json.loads(new_binary[-1][2]), actions[ACTION])
         check = json.loads(
@@ -250,7 +289,7 @@ class HeadHunterTests(unittest.TestCase):
         for sequence, ident in enumerate((value["inventory_id"], self.source_id, None), 10):
             self.fetch(
                 "/user/change-weapons",
-                dict(CharacterId=self.fixture.target, Weapon1=ident, Weapon2=None),
+                dict(CharacterId=self.target, Weapon1=ident, Weapon2=None),
                 sequence,
             )
             current = self.profile()
@@ -268,7 +307,7 @@ class HeadHunterTests(unittest.TestCase):
         self.assertFalse(self.grant()["present"])
         self.assertFalse(history(self.state)[0]["present"])
         self.assertEqual(list(self.db.iterdump()), before)
-        self.assertEqual(self.fetch(), self.fixture.original)
+        self.assertEqual(self.fetch(), self.original)
         removed = remove(self.state, "weapon-01")
         self.assertFalse(removed["present"])
         self.assertEqual(self.profile(), current)
@@ -290,7 +329,7 @@ class HeadHunterTests(unittest.TestCase):
         expected["User"]["Cas"] += 1
         self.assertEqual(self.profile(), expected)
         self.assertEqual(expected["User"]["ItemWeapons"], original["User"]["ItemWeapons"])
-        self.assertEqual(self.fetch(), self.fixture.original)
+        self.assertEqual(self.fetch(), self.original)
         self.assertEqual(remove(self.state, "weapon-01")["result"], "already_removed")
 
     def test_multiple_grants_share_one_definition_and_remove_independently(self):
@@ -303,16 +342,41 @@ class HeadHunterTests(unittest.TestCase):
         self.assertTrue(history(self.state)[0]["present"])
         self.assertIn(str(VARIANT), self.tables()["items"][1])
         remove(self.state, "weapon-02")
-        self.assertEqual(self.fetch(), self.fixture.original)
+        self.assertEqual(self.fetch(), self.original)
 
-    def test_andras_myth_growth_and_test_pin_overlays_compose_and_survive_weapon_removal(self):
-        self.fixture.cli("enable")
+    def string_source(self):
+        from guardian_tales.administration import head_hunter_labels
+
+        def hashed(key):
+            return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "little")
+
+        self.enterContext(patch.object(head_hunter_labels, "binary_name_hash", side_effect=hashed))
+        strings = {
+            "name_demon_slayer": "Andras",
+            "demon_slayer_support_skill": "Cold Death",
+            "dokkaebi_myth_leader_skill": "Nimbus",
+            "unrelated_label": "Unchanged text",
+        }
+        self.string_rows = [
+            (i, hashed(key), value.encode()) for i, (key, value) in enumerate(strings.items())
+        ]
+        return base64.b64decode(pack_rows(self.string_rows))
+
+    def test_english_title_only_adds_the_weapon_class(self):
+        from guardian_tales.administration.head_hunter_labels import TITLE, WEAPON_KEY, string_table
+
+        result = string_table(self.string_source())
+        rows = binary_rows(base64.b64encode(result), require_id=False)
+        self.assertEqual(rows[:-1], self.string_rows)
+        expected_hash = int.from_bytes(hashlib.sha256(WEAPON_KEY.encode()).digest()[:8], "little")
+        self.assertEqual(rows[-1], (4, expected_hash, TITLE.encode()))
+
+    def test_pin_overlay_survives_weapon_removal(self):
         grant_test_pin(self.state, self.refs, "pin-01", "Synthetic companion")
         parent = self.fetch()
         self.grant()
         after = self.tables()
-        hero = next(r for r in json.loads(after["heroes2"][1]) if r["Id"] == 20488)
-        self.assertTrue(any(o["OptionId"] == LEADER for o in hero["Options"]))
+        hero = next(r for r in json.loads(after["heroes2"][1]) if r["Id"] == 490)
         self.assertEqual(hero["Class"], CLASS)
         actions = {r["Name"]: r for r in json.loads(after["battleactions"][1])}
         self.assertEqual(
@@ -410,11 +474,11 @@ class HeadHunterTests(unittest.TestCase):
             ("heroes2", {"Id": 490}),
             ("battleactions", {"Name": ACTION}),
         ):
-            self.fixture.tables[name].append(row)
-            self.fixture.write_source()
+            self.catalog[name].append(row)
+            self.write_source()
             with self.assertRaises(ValueError):
                 self.grant()
-            self.fixture.tables[name].pop()
+            self.catalog[name].pop()
         self.assertEqual(list(self.db.iterdump()), before)
         self.assertFalse((self.state / "backups").exists())
 
@@ -422,7 +486,7 @@ class HeadHunterTests(unittest.TestCase):
         self.grant()
         refs = ReferenceData(self.refs)
         body = self.source.read_bytes()
-        source_items = self.fixture.tables["items"]
+        source_items = self.catalog["items"]
         self.assertEqual(
             active_spec(self.db, refs, body=body, items=source_items), active_spec(self.db, refs)
         )
@@ -439,7 +503,7 @@ class HeadHunterTests(unittest.TestCase):
                 self.fetch(
                     "/user/change-weapons",
                     dict(
-                        CharacterId=self.fixture.target,
+                        CharacterId=self.target,
                         Weapon1=self.profile()["User"]["ItemWeapons"][-1]["Id"],
                         Weapon2=None,
                     ),

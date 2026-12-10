@@ -524,7 +524,7 @@ class LauncherImportTests(unittest.TestCase):
         self.archive(hashlib.sha256(self.data).hexdigest())
         import_account(self.path, self.destination)
 
-    def test_export_restores_committed_wal_and_optional_trial_progress(self):
+    def test_restore_committed_wal_from_current_and_legacy_exports(self):
         state = self.root / "current"
         state.mkdir()
         (state / "server.sqlite3").write_bytes(self.data)
@@ -535,31 +535,27 @@ class LauncherImportTests(unittest.TestCase):
             db.execute("CREATE TABLE progress (floor INTEGER)")
             db.execute("INSERT INTO progress VALUES (1415)")
             db.commit()
-            for include_trial in (False, True):
-                with self.subTest(include_trial=include_trial):
-                    names = ["server.sqlite3"]
-                    if include_trial:
-                        names.append(trial)
-                        with closing(sqlite3.connect(state / trial)) as trial_db:
-                            trial_db.execute("CREATE TABLE trial (score INTEGER)")
-                            trial_db.execute("INSERT INTO trial VALUES (17)")
-                            trial_db.commit()
-                    export_account(state, self.path)
-                    with zipfile.ZipFile(self.path) as archive:
-                        self.assertCountEqual(
-                            archive.namelist(), names + [name + ".sha256" for name in names]
-                        )
-                    restored = self.root / f"restored-{include_trial}"
+            (state / trial).write_bytes(b"retired data")
+            export_account(state, self.path)
+            with zipfile.ZipFile(self.path) as archive:
+                self.assertCountEqual(
+                    archive.namelist(), ["server.sqlite3", "server.sqlite3.sha256"]
+                )
+            for legacy in (False, True):
+                with self.subTest(legacy=legacy):
+                    if legacy:
+                        with zipfile.ZipFile(self.path, "a") as archive:
+                            archive.writestr(trial, self.data)
+                            archive.writestr(
+                                trial + ".sha256", hashlib.sha256(self.data).hexdigest()
+                            )
+                    restored = self.root / f"restored-{legacy}"
                     import_account(self.path, restored)
+                    self.assertFalse((restored / trial).exists())
                     with closing(sqlite3.connect(restored / "server.sqlite3")) as copy:
                         self.assertEqual(
                             copy.execute("SELECT floor FROM progress").fetchone(), (1415,)
                         )
-                    if include_trial:
-                        with closing(sqlite3.connect(restored / trial)) as copy:
-                            self.assertEqual(
-                                copy.execute("SELECT score FROM trial").fetchone(), (17,)
-                            )
 
     def test_failed_export_preserves_the_existing_backup_and_local_account(self):
         state = self.root

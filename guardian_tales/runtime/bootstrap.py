@@ -42,7 +42,6 @@ from guardian_tales.accounts.snapshots import (
     preserved_read,
     validate_preserved_request,
 )
-from guardian_tales.administration import andras_trial
 from guardian_tales.administration.head_hunter_static import (
     bootstrap_seed as head_hunter_bootstrap_seed,
 )
@@ -569,7 +568,6 @@ class BootstrapSession:
         self.request_epoch = None
         self.colosseum_opponents = ()
         self.classic_coop = classic_coop.Practice()
-        self.andras_trial_selection = None
         self.pending_pushes = []
 
     def take_pushes(self):
@@ -579,14 +577,7 @@ class BootstrapSession:
 
     def handle(self, request):
         try:
-            selection = andras_trial.load(self.store.references)
-            if selection is None or not selection["active"]:
-                self.andras_trial_selection = None
-                return self.game_response(request)
-            if selection != self.andras_trial_selection:
-                andras_trial.validate_active(self.store, selection)
-                self.andras_trial_selection = selection
-            return andras_trial.project_response(self.game_response(request), selection, self.store)
+            return self.game_response(request)
         except ValueError as error:
             raise PacketError(str(error)) from error
 
@@ -1439,17 +1430,6 @@ class BootstrapSession:
                 try:
                     epoch = self.request_epoch or self.store.request_epoch(True)
                     operation_id = epoch + ":" + str(request["sequence_id"])
-                    if self.andras_trial_selection is not None:
-                        from guardian_tales.administration.andras_trial_training import (
-                            targets_trial,
-                            train,
-                        )
-
-                        if targets_trial(body, self.andras_trial_selection):
-                            return json_response(
-                                request,
-                                train(self.store, self.andras_trial_selection, body, operation_id),
-                            )
                     return json_response(
                         request, self.store.account.add_character_experience(body, operation_id)
                     )
@@ -1541,12 +1521,9 @@ class BootstrapSession:
                 def expedition_seed(references, name, value):
                     return expedition.bootstrap_seed(references, name, value, parent)
 
-                def effective(references, name, value):
-                    return andras_trial.bootstrap_seed(references, name, value, expedition_seed)
-
                 def pinned(references, name, value):
                     return test_item_bootstrap_seed(
-                        self.store.db, references, name, value, effective
+                        self.store.db, references, name, value, expedition_seed
                     )
 
                 def equipped(references, name, value):

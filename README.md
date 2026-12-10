@@ -232,7 +232,7 @@ For repeatable campaign testing, `campaign preview` shows the changes in memory 
 ## Further reading
 
 - **Playing and administration** — [Dashboard guide](docs/dashboard.md), [server options](docs/setup.md), [reference data and game mechanics](docs/reference-data.md), [local administration](docs/administration.md).
-- **Optional experiments** — [Andras Myth trial](docs/reference-data.md#experimental-andras-myth-view), [Classic Co-op Defense](docs/reference-data.md#classic-co-op-defense-trial), [Head Hunter](docs/head-hunter.md), [fixed-stat test items](docs/test-items.md).
+- **Optional experiments** — [Classic Co-op Defense](docs/reference-data.md#classic-co-op-defense-trial), [Head Hunter](docs/head-hunter.md), [fixed-stat test items](docs/test-items.md).
 - **Development** — [Source-only demo](docs/setup.md#run-the-synthetic-demo), [architecture](docs/architecture.md), [protocol](docs/protocol.md), [test groups](tests/README.md), [development checks](docs/development.md) and [CI](https://github.com/yagoaresarmesto/saveheavenhold/actions/workflows/ci.yml).
 
 ## License

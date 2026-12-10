@@ -14,8 +14,7 @@ _TARGETS = {
             "profile_badge profile_card representative_character snapshots"
         ),
         "administration": (
-            "admin admin_festival admin_test_items andras_trial andras_trial_growth "
-            "andras_trial_labels andras_trial_static andras_trial_training head_hunter "
+            "admin admin_festival admin_test_items head_hunter "
             "head_hunter_static test_item_static"
         ),
         "campaigns": (

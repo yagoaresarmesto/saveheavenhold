@@ -10,8 +10,6 @@ Only the new copy selects the **25% four-ice-crystal bonus** when equipped by
 Andras. The original weapon keeps 20%. This adds five percentage points to that
 specific crystal modifier; it does not grant 25% to all damage. The copy reuses
 the existing appearance, localized name, weapon skill and shipped combat scripts.
-The separate [Andras Myth trial](reference-data.md#experimental-andras-myth-view)
-is optional and remains independently switchable.
 
 ## Commands
 
@@ -81,11 +79,11 @@ Original item/option/action/style records remain intact. Removing the last
 owned trial copy restores the exact parent static response, including other
 enabled experiments.
 
-The existing optional English Andras title response also includes the new
-weapon class's leader-title key. If that private title input is configured,
-restart the CDN after updating this code; it generates the English response in
-memory, preserving its original file. No new private key or resource input is
-required. The title remains unresolved without the existing optional input.
+To opt into the English weapon-class title, place the matching private key in
+the reference directory as `head-hunter-strings-<static-sha256>.key`. Use the
+SHA-256 of `static_data_get.bin`. Existing setups can copy their matching
+`andras-trial-strings-<static-sha256>.key` to that name. Only the weapon class
+gets the extra title. The original CDN resource stays on disk.
 
 Equipping, clearing, targeted retirement and the backend's unlock/zero-gold sale
 routes support the copy. General enhancement, rerolling, new engraving, further
@@ -106,7 +104,7 @@ condition. The existing manual actions retain their original parameter option.
 Automated tests cover exact grant deltas, backups, retries, allocation, source
 ambiguity, owner/content binding, state locking, transaction rollback, equipment,
 sale, protected removal, checksum/native table consistency and composition with
-Andras Myth and test pins. A coherent copy of the working account and its trial
+test pins. A coherent copy of the working account and its trial
 XP passes grant/equip/original/copy/remove, preserves all original inventory and
 52 reference files, restores the exact parent static response, and passes SQLite
 integrity with zero diagnostic writes to the source. **The actual APK's weapon

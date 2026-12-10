@@ -27,10 +27,6 @@ COMMANDS = {
         "modes.kamazone.kamazone",
         "Select an optional Kama-ZONE season for Events menu visibility",
     ),
-    "andras-trial": (
-        "administration.andras_trial",
-        "Toggle the response-only experimental Andras Myth variant",
-    ),
     "head-hunter": (
         "administration.head_hunter",
         "Grant, list or retire additional level-150 Head Hunter Myth copies",

@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from guardian_tales.accounts.snapshots import CLIENT
-from guardian_tales.administration.andras_trial_static import binary_rows, pack_rows
+from guardian_tales.content.native_rows import binary_rows, pack_rows
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.modes.guild.raid_static import compress, decode, digest, record_bytes, records
 from guardian_tales.modes.orbital.orbital_levels import SELECTION

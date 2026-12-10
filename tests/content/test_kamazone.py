@@ -25,7 +25,6 @@ from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, PacketError, encode_packet
 from guardian_tales.web_panel.server import WebPanel
-from tests.account import test_andras_trial as andras_fixture
 from tests.account.test_snapshots import request, synthetic_snapshot
 
 NOW = datetime(2030, 11, 23, 14, 0, tzinfo=timezone.utc)
@@ -369,26 +368,6 @@ class KamazoneTests(unittest.TestCase):
         with self.assertRaises(PacketError):
             self.fetch("/kamazonland/claim-likeability-reward", {})
         self.assertEqual(list(self.db.iterdump()), before)
-
-    def test_andras_overlay_composes_without_changing_its_configuration_or_account(self):
-        f = andras_fixture.AndrasTrialTests()
-        self.addCleanup(f.doCleanups)
-        f.setUp()
-        for name in ("kamazonland2", "seasondate"):
-            f.tables[name] = copy.deepcopy(self.tables[name])
-        f.write_source()
-        f.cli("enable")
-        before = f.session.handle(request("/static-data/get", {})).body
-        saved = list(f.db.iterdump())
-        config = {p.name: p.read_bytes() for p in f.refs.iterdir()}
-        self.cli("select", "--season-id", "43", reference_dir=f.refs)
-        after = f.session.handle(request("/static-data/get", {})).body
-        old, new = records(decode(before))[1], records(decode(after))[1]
-        self.assertEqual(json.loads(new["kamazonland2"][1]), json.loads(old["kamazonland2"][1]))
-        for name in old.keys() - {"kamazonland2", "seasondate", "__checksum__"}:
-            self.assertEqual(new[name], old[name])
-        self.assertEqual(list(f.db.iterdump()), saved)
-        self.assertTrue(all((f.refs / name).read_bytes() == raw for name, raw in config.items()))
 
 
 class KamazonePreviewTests(unittest.TestCase):

@@ -22,7 +22,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from guardian_tales.accounts.snapshots import CLIENT, preserved_read
-from guardian_tales.administration.andras_trial_static import pack_rows
+from guardian_tales.content.native_rows import pack_rows
 from guardian_tales.content.reference import ReferenceData
 from guardian_tales.heroes.awakening_catalog import Node, Tree
 from guardian_tales.heroes.characters import new_character

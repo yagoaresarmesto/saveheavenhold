@@ -165,7 +165,7 @@ def handler_for(library, journal=None, reference_dir=None):
             )
             override = b"\n" if local_name_list else override
             if override is None and reference_dir is not None:
-                from guardian_tales.administration.andras_trial_labels import cdn_override
+                from guardian_tales.administration.head_hunter_labels import cdn_override
 
                 try:
                     override = cdn_override(reference_dir, path, sha)

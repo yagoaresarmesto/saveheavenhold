@@ -17,7 +17,7 @@ from guardian_tales.content.content_pack import import_pack, load_manifest, safe
 from guardian_tales.runtime.service_control import active_services
 from guardian_tales.runtime.state_lock import StateLock
 
-DATABASES = ("server.sqlite3", "andras-myth-trial.sqlite3")
+ACCOUNT_DATABASE = "server.sqlite3"
 ACCOUNT_CHECK = "Checking account integrity"
 
 
@@ -52,7 +52,9 @@ def _preflight(manifest, stage, save, info=None):
     if save:
         with zipfile.ZipFile(save) as archive:
             required += sum(
-                entry.file_size for entry in archive.infolist() if entry.filename in DATABASES
+                entry.file_size
+                for entry in archive.infolist()
+                if entry.filename == ACCOUNT_DATABASE
             )
     free = shutil.disk_usage(parent).free
     if free < required:
@@ -136,8 +138,7 @@ _MODE_FILES = (
     "orbital_enemy_level.json",
     "expedition_levels.json",
     "tetis_map_trial.json",
-    "andras_myth_trial.json",
-    "andras-trial-strings-*.key",
+    "head-hunter-strings-*.key",
     "colosseum_practice.json",
     "lobby_notice.json",
     "lobby_notice_snapshots.json",
@@ -350,33 +351,28 @@ def import_account(archive, destination):
         prepared = Path(temp) / "state"
         prepared.mkdir()
         entries = source.namelist()
-        if DATABASES[0] not in entries:
+        if ACCOUNT_DATABASE not in entries:
             raise ValueError("Choose the account ZIP containing server.sqlite3.")
-        for name in DATABASES:
-            if name not in entries:
-                continue
-            checksum = name + ".sha256"
-            if entries.count(name) != 1 or entries.count(checksum) != 1:
-                raise ValueError(f"Missing checksum or repeated entry for {name}.")
-            if source.getinfo(checksum).file_size > 512 or source.getinfo(name).file_size > 2**31:
-                raise ValueError(f"Unexpected size for {name} or its checksum.")
-            words = source.read(checksum).decode("ascii").split()
-            if not words or not re.fullmatch(r"[a-fA-F0-9]{64}", words[0]):
-                raise ValueError(f"Invalid checksum for {name}.")
-            path = prepared / name
-            with source.open(name) as incoming, path.open("xb") as target:
-                shutil.copyfileobj(incoming, target)
-            with path.open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != words[0].lower():
-                    raise ValueError(f"Checksum mismatch for {name}.")
-            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-                if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                    raise ValueError(f"Integrity check failed for {name}.")
-                if (
-                    name == DATABASES[0]
-                    and not db.execute("SELECT 1 FROM imported_account WHERE id=1").fetchone()
-                ):
-                    raise ValueError("No imported account found in the selected save.")
+        name = ACCOUNT_DATABASE
+        checksum = name + ".sha256"
+        if entries.count(name) != 1 or entries.count(checksum) != 1:
+            raise ValueError(f"Missing checksum or repeated entry for {name}.")
+        if source.getinfo(checksum).file_size > 512 or source.getinfo(name).file_size > 2**31:
+            raise ValueError(f"Unexpected size for {name} or its checksum.")
+        words = source.read(checksum).decode("ascii").split()
+        if not words or not re.fullmatch(r"[a-fA-F0-9]{64}", words[0]):
+            raise ValueError(f"Invalid checksum for {name}.")
+        path = prepared / name
+        with source.open(name) as incoming, path.open("xb") as target:
+            shutil.copyfileobj(incoming, target)
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != words[0].lower():
+                raise ValueError(f"Checksum mismatch for {name}.")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError(f"Integrity check failed for {name}.")
+            if not db.execute("SELECT 1 FROM imported_account WHERE id=1").fetchone():
+                raise ValueError("No imported account found in the selected save.")
         prepared.rename(destination)
 
 
@@ -384,7 +380,7 @@ def export_account(state, archive):
     state, archive = Path(state).resolve(), Path(archive)
     if archive.suffix.lower() != ".zip":
         raise ValueError("Choose a .zip file for the exported save.")
-    if not (state / DATABASES[0]).is_file():
+    if not (state / ACCOUNT_DATABASE).is_file():
         raise ValueError("There is no local account to export.")
 
     with (
@@ -394,21 +390,18 @@ def export_account(state, archive):
         work = Path(work)
         pending = Path(staging) / "save.zip"
         with StateLock(state), zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as bundle:
-            for name in DATABASES:
-                source = state / name
-                if name != DATABASES[0] and not source.exists():
-                    continue
-                snapshot = work / name
-                with (
-                    closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
-                    closing(sqlite3.connect(snapshot)) as backup,
-                ):
-                    db.backup(backup)
-                bundle.write(snapshot, name)
-                with snapshot.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                bundle.writestr(name + ".sha256", f"{digest}  {name}\n")
-                snapshot.unlink()
+            name = ACCOUNT_DATABASE
+            source = state / name
+            snapshot = work / name
+            with (
+                closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
+                closing(sqlite3.connect(snapshot)) as backup,
+            ):
+                db.backup(backup)
+            bundle.write(snapshot, name)
+            with snapshot.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            bundle.writestr(name + ".sha256", f"{digest}  {name}\n")
 
         # Exercise the same restore path as a fresh launcher before replacing any previous backup.
         import_account(pending, work / "restored")

@@ -185,7 +185,7 @@ This supplies a recognizable menu image; it does not restore historical artwork.
 
 Preserved reference/resource files, the resource manifest, the APK and shipped
 scripts remain unchanged. No banner file is written. Existing Raid, Guild War,
-Expedition, Andras and generated-item overlays remain independent.
+Expedition and generated-item overlays remain independent.
 
 ## Read-only automatic entry
 
@@ -735,7 +735,7 @@ transmitted singleton field and the nested formation/progress/likeability types.
 Automated checks cover Global-only selection, calendar restoration/revisions,
 get/check consistency, default compatibility, no database access, source
 binding, invalid data, atomic publication, overlapping seasons, expiry,
-composition with Andras and scoped CDN preview GET/HEAD/range/ETag responses.
+and scoped CDN preview GET/HEAD/range/ETag responses.
 The owner confirms that Events loads Kama-ZONE and can return to the main lobby
 on Android 3.57.0 EU with season 43 selected. Fresh counters show three successful
 entry reads and no new entry rejection; the declared preview banner is served
