@@ -57,7 +57,7 @@ same subcommands.
 |---|---|
 | [runtime](../guardian_tales/runtime/) | Game and platform listeners, packet framing, sign-in dispatch, service control, Android bridge, TLS certificates and developer commands |
 | [accounts](../guardian_tales/accounts/) | SQLite account persistence, snapshot import, profile cards, portraits and badges |
-| [administration](../guardian_tales/administration/) | Audited grants, optional test items and Head Hunter |
+| [administration](../guardian_tales/administration/) | Optional test pins and Head Hunter |
 | [content](../guardian_tales/content/) | Content packs, reference data, prepared static-data cache and the manifest-backed HTTP resource server |
 | [campaigns](../guardian_tales/campaigns/) | Story stages, interactions, unlocks, quest rewards and campaign completion |
 | [heroes](../guardian_tales/heroes/) | Hero equipment slots, evolution, Myth, awakening, blessings, resets and training |

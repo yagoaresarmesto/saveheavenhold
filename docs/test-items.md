@@ -4,7 +4,7 @@
 preserves the original pin and existing inventory. This is an opt-in PowerShell
 command; pulling the code alone generates no items or account-specific static
 changes. It requires matching external 3.57.0 EU reference data containing the
-pin. [Currency administration](administration.md) uses separate commands.
+pin.
 
 ## Grant
 

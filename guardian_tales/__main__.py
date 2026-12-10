@@ -10,7 +10,7 @@ COMMANDS = {
     "serve": ("runtime.server", "Run the local game and platform server"),
     "admin": (
         "administration.admin",
-        "Manage audited local currency grants and optional test pins",
+        "Grant, list or remove optional fixed-stat test pins",
     ),
     "raid-season": ("modes.guild.guild_raid", "List, select or customize local Raid seasons"),
     "dka-season": ("modes.guild.punchking", "List/select Dungeon Kingdom Arena variants and days"),
