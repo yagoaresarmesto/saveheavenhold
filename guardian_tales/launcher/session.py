@@ -113,6 +113,10 @@ def connect_device(cli, target):
 
 def check_build(device, version=DEFAULT_VERSION):
     package = device.adb("shell", "dumpsys", "package", PACKAGE).decode(errors="replace")
+    check_package_build(package, version)
+
+
+def check_package_build(package, version):
     if "versionCode=" not in package:
         raise SessionIssue(
             "Guardian Tales is missing. Install the game in this instance.", "Install APK files"
@@ -176,7 +180,7 @@ def apk_files(selection):
         yield paths
 
 
-def _apk_install_error(output):
+def apk_install_error(output):
     if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in output or "INCONSISTENT_CERTIFICATES" in output:
         return ValueError(
             "Android rejected the APK signature. Use APKs signed by the same publisher "
@@ -215,9 +219,9 @@ def install_apks(cli, target, files, *, version=DEFAULT_VERSION, allow_update=Fa
                 "Android is taking longer than expected. Wait a moment, then try Play again."
             ) from error
         except RuntimeError as error:
-            raise _apk_install_error(str(error)) from error
+            raise apk_install_error(str(error)) from error
         if "Success" not in output.splitlines():
-            raise _apk_install_error(output)
+            raise apk_install_error(output)
     try:
         check_build(device, version)
     except SessionIssue as error:

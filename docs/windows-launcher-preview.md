@@ -60,7 +60,7 @@ The one-click launch was also checked in a running dedicated MuMu instance using
 
 ## Building and publishing
 
-Use Windows x64 CPython 3.11+ with Tcl/Tk, Git for Windows (OpenSSL 3), the .NET Framework C# compiler and the Visual Studio C++ x64 build tools. The packager locates Microsoft's x64 redistributable CRT with `vswhere`. For a custom build environment, pass its `x64/Microsoft.VC*.CRT` directory with `--vc-crt-dir`. The launcher includes the C++ DLLs used for web panel textures beside its Python executable.
+Use Windows x64 CPython 3.11+ with Tcl/Tk, Git for Windows with its x64 OpenSSL executable and matching DLLs, the .NET Framework C# compiler and the Visual Studio C++ x64 build tools. The packager locates Microsoft's x64 redistributable CRT with `vswhere`. For a custom build environment, pass its `x64/Microsoft.VC*.CRT` directory with `--vc-crt-dir`. The launcher includes the C++ DLLs used for web panel textures beside its Python executable.
 
 In the build environment install the project's `panel-art`, `static-data`, `lobby-notice`, `hero-trials` and `dump-import` extras, plus `packaging` and `certifi`. Run `python scripts/build_windows_launcher.py <new-output-folder>`. The output is a portable directory and a ZIP beside it. For a source launcher, install `.[dump-import]` before running `python -m guardian_tales.launcher.ui`.
 

@@ -88,8 +88,56 @@ def check_apks_install(folder):
         device.inspect.reset_mock()
         device.call.return_value = f"package:{PACKAGE}\n".encode()
         assert "already installed" in install_game("adb", "127.0.0.1:16448", archive)
-        device.inspect.assert_called_once_with("3.57.0")
+        from guardian_tales.launcher.session import SessionIssue, check_package_build
+
+        device.inspect.assert_called_once_with("3.57.0", validate_build=check_package_build)
         run.assert_not_called()
+
+        installed_build = "versionCode=431 versionName=3.57.0"
+
+        def inspect(version, *, validate_build=check_package_build):
+            validate_build(installed_build, version)
+
+        device.inspect.side_effect = inspect
+        args = ("adb", "127.0.0.1:16448", [base, split])
+        with TestCase().assertRaisesRegex(ValueError, "confirm the update"):
+            install_game(*args, version="3.58.0")
+        run.assert_not_called()
+
+        def upgrade(command, **kwargs):
+            nonlocal installed_build
+            assert command == [
+                *device.server,
+                "-t",
+                "7",
+                "install-multiple",
+                "-r",
+                "--pkg",
+                PACKAGE,
+                base,
+                split,
+            ]
+            installed_build = "versionCode=433 versionName=3.58.0"
+            return subprocess.CompletedProcess(command, 0, stdout="Success\n", stderr="")
+
+        run.side_effect = upgrade
+        assert "updated and verified" in install_game(*args, version="3.58.0", allow_update=True)
+        for installed_build in (
+            "versionCode=433 versionName=3.58.0",
+            "versionCode=444 versionName=4.0",
+        ):
+            run.reset_mock()
+            with TestCase().assertRaises(SessionIssue):
+                install_game(*args, version="3.57.0", allow_update=True)
+            run.assert_not_called()
+
+        installed_build = "versionCode=431 versionName=3.57.0"
+        run.side_effect = None
+        run.return_value = subprocess.CompletedProcess(
+            [], 1, stdout="Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]", stderr=""
+        )
+        with TestCase().assertRaisesRegex(ValueError, "signature"):
+            install_game(*args, version="3.58.0", allow_update=True)
 
 
 def check_restart_ports():
@@ -146,7 +194,7 @@ def check_play_button(preview):
     with (
         patch("preview.mumu_adb", return_value="adb"),
         patch("preview.messagebox.askokcancel", return_value=True),
-        patch("preview.messagebox.askyesno", return_value=True),
+        patch("preview.messagebox.askyesno", return_value=True) as confirm,
         patch("preview.filedialog.askopenfilenames") as choose,
         patch("preview.ready_device") as ready,
         patch("preview.game_installed", return_value=False) as installed,
@@ -195,7 +243,12 @@ def check_play_button(preview):
         preview.start_button.invoke()
         wait_for(lambda: not preview.busy and device.call.call_count == 2)
         install.assert_called_once_with(
-            "adb", device.serial, choose.return_value, device=device, version="3.57.0"
+            "adb",
+            device.serial,
+            choose.return_value,
+            device=device,
+            version="3.57.0",
+            allow_update=False,
         )
         assert device.call.call_args.args[-2:] == ("-n", component)
         assert "opened" in preview.play_status.label.cget("text")
@@ -223,7 +276,12 @@ def check_play_button(preview):
                 retained.assert_called_once_with(preview.session.content)
                 choose.assert_not_called()
                 install.assert_called_once_with(
-                    "adb", device.serial, copied_apks, device=device, version="3.57.0"
+                    "adb",
+                    device.serial,
+                    copied_apks,
+                    device=device,
+                    version="3.57.0",
+                    allow_update=False,
                 )
                 assert start.call_count == 1
                 preview.session.stop()
@@ -236,9 +294,52 @@ def check_play_button(preview):
         preview.apk.invoke()
         wait_for(lambda: not preview.busy)
         assert "verified on" in preview.play_status.label.cget("text")
-        device.inspect.assert_called_once_with("3.57.0")
+        from guardian_tales.launcher.session import GameUpdateRequired, check_package_build
+
+        device.inspect.assert_called_once_with("3.57.0", validate_build=check_package_build)
         choose.assert_not_called()
         assert start.call_count == 1
+
+        # Prepare the older installation for the imported game files. Both sources
+        # require confirmation, even when the dump already supplied verified APKs.
+        for retained in (False, True):
+            if retained:
+                installers.mkdir()
+            try:
+                with (
+                    patch("preview.installed_version", return_value="3.58.0"),
+                    patch("preview.imported_apks", return_value=copied_apks),
+                    patch(
+                        "preview.game_update", return_value=GameUpdateRequired("3.57.0", "3.58.0")
+                    ),
+                ):
+                    for approve in (False, True):
+                        install.reset_mock()
+                        choose.reset_mock()
+                        confirm.reset_mock()
+                        confirm.return_value = approve
+                        preview.apk.invoke()
+                        wait_for(lambda: not preview.busy)
+                        assert confirm.call_args.args[0] == "Update Guardian Tales"
+                        assert (
+                            "3.57.0" in confirm.call_args.args[1]
+                            and "3.58.0" in confirm.call_args.args[1]
+                        )
+                        assert choose.called == (not retained)
+                        if approve:
+                            install.assert_called_once_with(
+                                "adb",
+                                device.serial,
+                                copied_apks if retained else choose.return_value,
+                                device=device,
+                                version="3.58.0",
+                                allow_update=True,
+                            )
+                        else:
+                            install.assert_not_called()
+            finally:
+                if retained:
+                    installers.rmdir()
 
         preview.instances = [(4, "Original", "/original", device.serial)]
         with patch(
@@ -486,6 +587,43 @@ def check_bundle_update(app, archive):
     )
 
 
+def check_packaged_backend(session, folder, version):
+    session.spawn(
+        "game",
+        [
+            "serve",
+            "--data-dir",
+            session.state,
+            "--reference-dir",
+            session.content / "reference",
+            "--cert-dir",
+            folder / "cert",
+            "--api-port",
+            19100,
+            "--auth-port",
+            19500,
+            "--status-port",
+            19657,
+            "--raid-panel-port",
+            19658,
+        ],
+    )
+    try:
+        from urllib.request import urlopen
+
+        def healthy():
+            try:
+                with urlopen("http://127.0.0.1:19657/health", timeout=1) as response:
+                    return json.load(response)["service"] == f"Guardian Tales {version} local"
+            except OSError:
+                return False
+
+        session.wait_for(healthy, time.monotonic() + 30)
+    finally:
+        session.stop()
+    assert not session.workers
+
+
 def main():
     app = Path(sys.argv[1]).resolve()
     resources = app / "Contents/Resources"
@@ -598,40 +736,11 @@ def main():
             preview.show_targets(["127.0.0.1:16448"], "127.0.0.1:16448")
             preview.select_target()
             check_play_button(preview)
-            preview.session.spawn(
-                "game",
-                [
-                    "serve",
-                    "--data-dir",
-                    preview.session.state,
-                    "--reference-dir",
-                    preview.session.content / "reference",
-                    "--cert-dir",
-                    folder / "cert",
-                    "--api-port",
-                    19100,
-                    "--auth-port",
-                    19500,
-                    "--status-port",
-                    19657,
-                    "--raid-panel-port",
-                    19658,
-                ],
-            )
-            try:
-                from urllib.request import urlopen
-
-                def healthy():
-                    try:
-                        with urlopen("http://127.0.0.1:19657/health", timeout=1) as response:
-                            return json.load(response)["service"] == "Guardian Tales 3.57.0 local"
-                    except OSError:
-                        return False
-
-                preview.session.wait_for(healthy, time.monotonic() + 30)
-            finally:
-                preview.session.stop()
-            assert not preview.session.workers
+            for version, code in (("3.57.0", 431), ("3.58.0", 433)):
+                (preview.session.content / "content-manifest.json").write_text(
+                    json.dumps({"client": {"version": version, "version_code": code}})
+                )
+                check_packaged_backend(preview.session, folder, version)
         finally:
             root.destroy()
     print("Relocated ARM64 bundle: Tk window, sprite decoding, TLS, game worker and stop passed.")

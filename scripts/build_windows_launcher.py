@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -108,8 +109,14 @@ def build(output, git_prefix, build_number=0, release_version=None, vc_crt_dir=N
     )
     ssl_dir = rt / "openssl"
     ssl_dir.mkdir()
-    for name in ("openssl.exe", "libcrypto-3-x64.dll", "libssl-3-x64.dll"):
-        shutil.copy2(git_prefix / "bin" / name, ssl_dir)
+    git_bin = git_prefix / "bin"
+    version = subprocess.check_output([git_bin / "openssl.exe", "version"], text=True, timeout=15)
+    match = re.match(r"OpenSSL ([0-9]+)\.", version)
+    if not match:
+        raise ValueError(f"Unrecognized Git for Windows OpenSSL version: {version.strip()}")
+    major = match[1]
+    for name in ("openssl.exe", f"libcrypto-{major}-x64.dll", f"libssl-{major}-x64.dll"):
+        shutil.copy2(git_bin / name, ssl_dir)
     for name in (
         "zlib1.dll",
         "libwinpthread-1.dll",

@@ -70,13 +70,15 @@ class LocalDevice:
             raise ValueError("Cannot identify this Android installation")
         return hashlib.sha256(value.lower()).hexdigest()
 
-    def inspect(self, version=DEFAULT_VERSION):
+    def inspect(self, version=DEFAULT_VERSION, *, validate_build=None):
         release = self.call("shell", "getprop", "ro.build.version.release").decode().strip()
         abis = self.call("shell", "getprop", "ro.product.cpu.abilist").decode().strip().split(",")
         package = self.call("shell", "dumpsys", "package", PACKAGE).decode(errors="replace")
         if "arm64-v8a" not in abis:
             raise ValueError("The selected device does not advertise arm64-v8a")
-        if not matches_game_build(package, version):
+        if validate_build is not None:
+            validate_build(package, version)
+        elif not matches_game_build(package, version):
             raise ValueError(
                 f"Install the European Google Play build {version}/{GLOBAL_BUILDS[version]} on this device"
             )

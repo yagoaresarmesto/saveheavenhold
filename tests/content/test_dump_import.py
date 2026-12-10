@@ -405,6 +405,7 @@ class DumpInstallationTests(unittest.TestCase):
             dump, files, _ = fixture(root)
             self.assertEqual(game_directory(dump), files.resolve())
             self.assertEqual(game_directory(files), files.resolve())
+            self.assertEqual(game_directory(files.parent), files.resolve())
             target = dump / "Android/data/com.kakaogames.gdts/files"
             target.parent.mkdir(parents=True)
             files.rename(target)
