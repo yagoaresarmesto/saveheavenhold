@@ -20,6 +20,7 @@ from session import (
     endpoint,
     endpoints,
     game_installed,
+    game_update,
     install_game,
     mumu_adb,
     mumu_instances,
@@ -351,29 +352,42 @@ class Preview(Launcher):
             rows = self.verified_rows(bundle, device)
             identity = device.identity()
             installed = game_installed(device)
-            if installed:
-                device.inspect(version)
+            update = game_update(device, version) if installed else None
+            needs_apks = not installed or update is not None
             paths = ()
-            if not installed and (self.session.content / "installers").is_dir():
+            if needs_apks and (self.session.content / "installers").is_dir():
                 paths = imported_apks(self.session.content)
-            return adb, device, identity, installed, rows, paths, version
+            return adb, device, identity, needs_apks, update, rows, paths, version
 
         def inspected(result):
-            adb, device, identity, installed, rows, paths, version = result
+            adb, device, identity, needs_apks, update, rows, paths, version = result
             serial = device.serial
             self.update_endpoint(bundle, device, rows)
-            if not installed and not paths:
+            pick_files = needs_apks and not paths
+            if pick_files:
                 paths = filedialog.askopenfilenames(
                     parent=self.root,
-                    title=f"Select the game package for {name}",
+                    title=f"Select the Guardian Tales {version} APKs for {name}",
                     filetypes=[("Android game packages", ("*.apks", "*.apk")), ("All files", "*")],
                 )
-                if not paths or not messagebox.askyesno(
-                    "Install Guardian Tales",
-                    f"Install the selected game files on {name} ({serial})?",
+                if not paths:
+                    self.play_status.set("Game installation cancelled.")
+                    return
+            if update or pick_files:
+                prompt = (
+                    f"Update Guardian Tales from {update.installed_version} to {version} "
+                    f"on {name} ({serial}) and keep its app data?"
+                    if update
+                    else f"Install Guardian Tales {version} on {name} ({serial})?"
+                )
+                if not messagebox.askyesno(
+                    "Update Guardian Tales" if update else "Install Guardian Tales",
+                    prompt,
                     parent=self.root,
                 ):
-                    self.play_status.set("Game installation cancelled.")
+                    self.play_status.set(
+                        "Game update cancelled." if update else "Game installation cancelled."
+                    )
                     return
 
             def finish():
@@ -382,7 +396,14 @@ class Preview(Launcher):
                     raise ValueError("The Android instance changed. Refresh MuMu and try again.")
                 if paths:
                     self.report("Installing and verifying Guardian Tales…")
-                    install_game(adb, serial, paths, device=device, version=version)
+                    install_game(
+                        adb,
+                        serial,
+                        paths,
+                        device=device,
+                        version=version,
+                        allow_update=bool(update),
+                    )
                 if launch:
                     self.session.start_mumu(adb, serial, self.report, device=device)
                     self.report("Opening Guardian Tales…")

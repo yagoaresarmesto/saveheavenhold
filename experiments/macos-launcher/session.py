@@ -12,8 +12,11 @@ from pathlib import Path
 from guardian_tales.content.dump_import import inspect_apks
 from guardian_tales.content.versions import DEFAULT_VERSION, GLOBAL_BUILDS, installed_version
 from guardian_tales.launcher.session import (
+    GameUpdateRequired,
     Session,
     apk_files,
+    apk_install_error,
+    check_package_build,
     open_game_activity,
     require_free_ports,
     startup_step,
@@ -183,26 +186,57 @@ def game_installed(device):
     return f"package:{PACKAGE}".encode() in installed.splitlines()
 
 
-def install_game(adb, serial, selection, *, device=None, version=DEFAULT_VERSION):
+def game_update(device, version):
+    """Return the upgrade offered for this installed Global build, if any."""
+    try:
+        device.inspect(version, validate_build=check_package_build)
+    except GameUpdateRequired as update:
+        return update
+    return None
+
+
+def install_game(
+    adb, serial, selection, *, device=None, version=DEFAULT_VERSION, allow_update=False
+):
     device = device or LocalDevice(adb, serial)
+    flags = []
     if game_installed(device):
-        device.inspect(version)
-        return f"Guardian Tales {version} ({GLOBAL_BUILDS[version]}) is already installed."
+        update = game_update(device, version)
+        if not update:
+            return f"Guardian Tales {version} ({GLOBAL_BUILDS[version]}) is already installed."
+        if not allow_update:
+            raise ValueError(f"{update} Retry to confirm the update.")
+        flags.append("-r")
     if isinstance(selection, (str, os.PathLike)):
         selection = [selection]
     with apk_files(selection) as packages:
         inspect_apks(packages, expected_version=version)
         action = "install-multiple" if len(packages) > 1 else "install"
-        reply = subprocess.run(
-            [*device.server, "-t", device.transport, action, "--pkg", PACKAGE, *packages],
-            capture_output=True,
-            text=True,
-            timeout=180,
-        )
-        if reply.returncode or "Success" not in reply.stdout:
-            raise ValueError((reply.stderr or reply.stdout).strip() or "ADB installation failed.")
+        try:
+            reply = subprocess.run(
+                [
+                    *device.server,
+                    "-t",
+                    device.transport,
+                    action,
+                    *flags,
+                    "--pkg",
+                    PACKAGE,
+                    *packages,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(
+                "Android is taking longer than expected. Wait a moment, then try Play again."
+            ) from error
+        if reply.returncode or "Success" not in reply.stdout.splitlines():
+            raise apk_install_error(reply.stdout + "\n" + reply.stderr)
     device.inspect(version)
-    return f"Guardian Tales {version} ({GLOBAL_BUILDS[version]}) installed and verified."
+    action = "updated" if flags else "installed"
+    return f"Guardian Tales {version} ({GLOBAL_BUILDS[version]}) {action} and verified."
 
 
 class MacSession(Session):
