@@ -29,8 +29,11 @@ Version 1.2 reuses the existing `~/Library/Application Support/SaveHeavenhold Ma
 
 ## Build and verification
 
-Every push to `main` builds an Apple Silicon artifact from that commit, including its backend. Pull requests that change launcher or runtime code also build and test the package. To publish, wait for the **macOS launcher** push build for the current `main` commit to succeed. Select **Actions → macOS launcher → Run workflow**, choose **main** and enable **Publish the ZIP already tested on main**. Publication runs on Ubuntu, downloads the tested artifact for that exact commit, and checks its bundled version and build number. The release tag `launcher-mac-<build number>` uses the original macOS build number so installed launchers can recognize the update.
+Build when you are ready to package the changes on `main`:
 
-If the Mac build failed or its artifact expired, rerun the original push build before publishing. A publication retry with the same ZIP recognizes the existing release.
+1. Open **Actions → macOS launcher → Run workflow**, select **main**, leave **Publish the ZIP already tested on main** unchecked, and run it. After the build and smoke tests pass, download `macos-launcher-arm64` from the run's **Artifacts**.
+2. To release that ZIP, run the workflow again on **main** with **Publish the ZIP already tested on main** checked. It publishes the latest successful manual build with an available artifact for the exact commit, using the original build number for the release tag (`launcher-mac-<build number>`).
+
+If another commit lands on `main` before publication, or the artifact expires, repeat step 1 for the current commit. Ordinary pushes and pull requests continue to run the project's **Tests** workflow.
 
 On Apple Silicon, the build runner uses uv, Apple's command line tools and Homebrew. From the repository root, run `bash experiments/macos-launcher/build.sh <new-output-directory>`. The build compiles a standalone OpenSSL 3 CLI from the Homebrew formula's verified source for the launcher's minimum macOS version. The packaged app includes the interpreter, OpenSSL and web panel readers. The workflow extracts the ZIP to a different directory and exercises the packaged UI, native artwork decoder, local server startup and shutdown. Tests with simulated ADB responses are distinct from a physical MuMu lobby test. [Mac bridge scope](../../docs/macos-bridge.md)
