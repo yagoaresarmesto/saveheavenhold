@@ -30,6 +30,7 @@ from guardian_tales.launcher.appearance import (
     Appearance,
 )
 from guardian_tales.launcher.session import (
+    MUMU_CLI_NAMES,
     GameUpdateRequired,
     Session,
     SessionIssue,
@@ -901,7 +902,7 @@ class Launcher:
 
     def pick_cli(self):
         path = filedialog.askopenfilename(
-            title="Locate MuMu's instance tool", filetypes=[("MuMu CLI", "mumu-cli.exe")]
+            title="Locate MuMu's instance tool", filetypes=[("MuMu CLI", MUMU_CLI_NAMES)]
         )
         if path:
             self.settings["cli"] = path
