@@ -2,6 +2,13 @@
 .relic-slot + .relic-slot { border-top: 1px solid var(--divider); }
 .slot-label { font-size: .75rem; font-weight: 600; color: #c2d6e7; }
 .slot-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 24%); gap: 6px; }
+.collection-bar .open-item-catalog + .open-item-catalog { margin-left: 0; }
+.slot-controls input[type="number"] {
+  min-width: 0; width: 100%; box-sizing: border-box; padding: 4px 6px;
+  color: inherit; background: var(--surface, #182739); border: 1px solid var(--divider);
+  border-radius: 4px; font: inherit;
+}
+.slot-controls input:invalid { border-color: #e58476; }
 .slot-summary { font-size: .83rem; }
 #unavailable { margin-top: 8px; }
 #error { padding: 12px 16px; color: #ffcbb6; }

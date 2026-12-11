@@ -15,6 +15,27 @@ APPLY = "/item/apply-relic-options"
 MAX_LEVEL = 1000000
 
 
+def mark_custom_relic(db, owner, ident, spec):
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS custom_relics (owner_id INTEGER NOT NULL, "
+        "item_id INTEGER NOT NULL, spec_id INTEGER NOT NULL, PRIMARY KEY(owner_id, item_id))"
+    )
+    db.execute("INSERT INTO custom_relics VALUES(?,?,?)", (owner, ident, spec))
+
+
+def custom_relics(db, owner):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='custom_relics'"
+    ).fetchone():
+        return set()
+    return {
+        (ident, spec)
+        for ident, spec in db.execute(
+            "SELECT item_id, spec_id FROM custom_relics WHERE owner_id=?", (owner,)
+        )
+    }
+
+
 def create_tables(db):
     db.execute(
         "CREATE TABLE IF NOT EXISTS relic_option_proposals "
@@ -189,7 +210,17 @@ def change_or_apply(account, body, operation_id, route):
         options = proposal_options(pending, target) if pending else target["RelicOptions"]
     elif route == CHANGE:
         pools = load_catalog(account.references)["relics"].get(str(target["ItemId"]))
-        if not pools or not rows_match_pools(target["RelicOptions"], pools):
+        validation_pools = pools
+        if pools and (target["Id"], target["ItemId"]) in custom_relics(account.db, user["Id"]):
+            # Preserve existing custom basic values in a proposal. New rolls still use
+            # the unmodified catalog, including when rerolling the basic group itself.
+            validation_pools = copy.deepcopy(pools)
+            basic_rows = (r for r in target["RelicOptions"] if r["OptionSource"] == 1)
+            for pool, row in zip(validation_pools["1"], basic_rows):
+                bounds = pool.get(str(row["OptionId"]))
+                if bounds:
+                    bounds[1] = max(bounds[1], row["Level"])
+        if not pools or not rows_match_pools(target["RelicOptions"], validation_pools):
             raise ValueError("Saved relic options do not match the public slot pools")
         if not any(
             r["OptionSource"] == body["OptionType"] and not r["Locked"]
@@ -214,7 +245,7 @@ def change_or_apply(account, body, operation_id, route):
                     body["OptionType"],
                     encode(target["RelicOptions"]),
                     encode(options),
-                    encode(pools),
+                    encode(validation_pools),
                 ),
             )
             account.db.execute(

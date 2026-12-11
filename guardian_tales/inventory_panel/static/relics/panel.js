@@ -81,7 +81,7 @@ function tile(r, pressed, idLabel) {
   const spec = data.specs[r.spec];
   const art = el("span", "tile-art");
   art.append(relicIcon(r.spec, spec.family));
-  const button = inventoryTile({ ...r, idLabel, name: spec.name, stars: spec.stars, art,
+  const button = inventoryTile({ ...r, idLabel, name: r.custom ? "Custom · " + spec.name : spec.name, stars: spec.stars, art,
     socketed: r.jewels > 0, selected: pressed });
   button.dataset.stars = spec.stars;
   return button;
@@ -104,14 +104,15 @@ function changedSlots() {
   });
 }
 function slotPool(row, {group, slot}) {
-  return data.specs[row.spec][groups[group].pools]?.[slot];
+  const field = group === "main" && row.custom ? "customMainPools" : groups[group].pools;
+  return data.specs[row.spec][field]?.[slot];
 }
 function editable(row, entry) {
   const opt = row[entry.group][entry.slot], bounds = slotPool(row,entry)?.[opt.OptionId];
   return !row.pending && !opt.Locked && !!bounds && opt.Level >= bounds[0] && opt.Level <= bounds[1];
 }
 function updateApplyButton() {
-  $("save").disabled = saving || !writable || !changedSlots().length;
+  $("save").disabled = saving || !writable || !$("editor").checkValidity() || !changedSlots().length;
   refreshMaxBasicOptions();
   refreshMaxSubOptions();
 }
@@ -150,7 +151,13 @@ function slotEditor(row, entry) {
   if (!editable(row, entry)) {
     section.append(el("span","slot-summary",summary(source.OptionId, source.Level))); return section;
   }
-  const controls = el("div","slot-controls"), effect = el("select"), value = el("select");
+  const customValue = row.custom && group === "main";
+  const controls = el("div","slot-controls"), effect = el("select");
+  const value = el(customValue ? "input" : "select");
+  if (customValue) {
+    value.type = "number";
+    value.required = true;
+  }
   value.dataset.optionLevel = "";
   const slotName = (group === "main" ? "basic slot " : "bonus slot ") + (index + 1);
   effect.setAttribute("aria-label","Effect for " + slotName);
@@ -165,9 +172,18 @@ function slotEditor(row, entry) {
   }
   function values() {
     const [low, high] = pool[entry.option];
-    value.replaceChildren();
-    for (let i = low; i <= high; i++) value.add(new Option(stat(entry.option,i),i));
-    value.value = String(entry.level);
+    if (customValue) {
+      const fx = data.effects[entry.option];
+      const percent = level => Number((fx.base + fx.step * level).toFixed(6));
+      value.min = percent(low);
+      value.max = percent(high);
+      value.step = fx.step;
+      value.value = percent(entry.level);
+    } else {
+      value.replaceChildren();
+      for (let i = low; i <= high; i++) value.add(new Option(stat(entry.option,i),i));
+      value.value = String(entry.level);
+    }
     range.textContent = "Range " + stat(entry.option,low) + " – " + stat(entry.option,high);
     showChange();
   }
@@ -176,7 +192,15 @@ function slotEditor(row, entry) {
     entry.level = entry.option === source.OptionId ? source.Level : pool[entry.option][0];
     values(); note();
   };
-  value.onchange = () => { entry.level = Number(value.value); showChange(); note(); };
+  if (customValue) {
+    value.oninput = () => {
+      const fx = data.effects[entry.option];
+      if (value.validity.valid) entry.level = Math.round((value.valueAsNumber - fx.base) / fx.step);
+      showChange(); note();
+    };
+  } else {
+    value.onchange = () => { entry.level = Number(value.value); showChange(); note(); };
+  }
   values(); controls.append(effect,value); section.append(controls, range, compare);
   return section;
 }
@@ -194,7 +218,8 @@ function drawEditor() {
     ({group, slot, option:o.OptionId, level:o.Level})));
   const spec = data.specs[row.spec];
   $("portrait").replaceChildren(relicIcon(row.spec, spec.family));
-  $("family").textContent = spec.family; $("name").textContent = spec.name; $("stars").textContent = "★".repeat(spec.stars);
+  $("family").textContent = row.custom ? "Custom relic · " + spec.family : spec.family;
+  $("name").textContent = spec.name; $("stars").textContent = "★".repeat(spec.stars);
   $("stars").setAttribute("aria-label", spec.stars + " stars");
   $("equipped").textContent = row.equipped ? "Yes" : "No";
   $("jewels").textContent = row.jewels;
@@ -224,8 +249,9 @@ async function load() {
   if (!response.ok) throw new Error("Could not load your relics.");
   data = await response.json(); bulk.reset(); drawFamilies(); filter(); setAccess(data.writable);
   $("open-relics-catalog").disabled = false;
+  $("open-custom-relic").disabled = false;
 }
-$("open-relics-catalog").onclick = async () => {
+async function openRelicCatalog(custom) {
   try {
     const { itemCatalog } = await import("/catalog-picker.js");
     grantDialog ??= itemCatalog({
@@ -245,12 +271,14 @@ $("open-relics-catalog").onclick = async () => {
         }
       },
     });
-    grantDialog.open(family, writable);
+    grantDialog.open(custom ? null : family, writable, custom);
   } catch {
     $("error").hidden = false;
     $("error").textContent = "Could not open the relic catalog. Reload Relics and try again.";
   }
-};
+}
+$("open-relics-catalog").onclick = () => openRelicCatalog(false);
+$("open-custom-relic").onclick = () => openRelicCatalog(true);
 function navigate(action) {
   action(); note();
 }

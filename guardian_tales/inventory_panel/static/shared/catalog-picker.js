@@ -9,6 +9,7 @@ export function itemCatalog({section, types = new Map(), tile, drawArt, drawStar
   const dialog = $(section + "-catalog"), choices = $("catalog-items");
   const api = "/api/game/" + section;
   const isRelic = section === "relics";
+  let customRelic = false;
   const search = $("catalog-search"), type = $("catalog-type"), confirm = $("catalog-add");
   const status = $("catalog-status");
   let items = [], filtered = [], version, writable, spaceAvailable, busy = false;
@@ -34,7 +35,8 @@ export function itemCatalog({section, types = new Map(), tile, drawArt, drawStar
     $("catalog-close").disabled = busy;
     dialog.querySelector(".catalog-body").inert = busy;
     status.textContent = message || (!writable ? "Close Guardian Tales and stop the backend to add items." :
-      !spaceAvailable ? "An available inventory slot is required." : "");
+      !spaceAvailable ? "An available inventory slot is required." :
+      customRelic ? "After creating the relic, set its basic options and click Apply." : "");
   }
 
   function preview() {
@@ -105,7 +107,7 @@ export function itemCatalog({section, types = new Map(), tile, drawArt, drawStar
     state();
     try {
       const response = await fetch(api + "/add", {method: "POST",
-        headers: {"Content-Type": "application/json"}, body: JSON.stringify({spec: item.spec, version})});
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({spec: item.spec, version, ...(customRelic ? {custom: true} : {})})});
       const data = await response.json();
       if (!response.ok) {
         message = data.error || "Could not add the selected item.";
@@ -134,8 +136,15 @@ export function itemCatalog({section, types = new Map(), tile, drawArt, drawStar
       writable = allowed;
       if (dialog.open) state();
     },
-    async open(kind, allowed) {
+    async open(kind, allowed, custom = false) {
       if (dialog.open || busy) return;
+      customRelic = isRelic && custom;
+      if (isRelic) {
+        type.disabled = true;
+        $("catalog-heading").textContent = customRelic ? "Create custom relic" : "Add relic";
+        confirm.textContent = customRelic ? "Create custom relic" : "Add to inventory";
+        $("catalog-ratings").hidden = customRelic;
+      }
       const current = ++request;
       items = [];
       version = null;
@@ -152,12 +161,14 @@ export function itemCatalog({section, types = new Map(), tile, drawArt, drawStar
         if (!res.ok) throw new Error("Could not load the catalog.");
         const data = await res.json();
         if (current !== request || !dialog.open) return;
-        items = data.items.sort((a, b) => a.name.localeCompare(b.name) || a.stars - b.stars || a.spec - b.spec);
+        items = customRelic ? data.items.filter(item => item.stars === 5) : data.items;
+        items.sort((a, b) => a.name.localeCompare(b.name) || a.stars - b.stars || a.spec - b.spec);
         if (isRelic) {
           const families = [...new Set(items.map(item => item.kind))].sort();
           types = new Map(families.map(family => [family, family]));
           type.replaceChildren(new Option("All families", "all"), ...families.map(family => new Option(family, family)));
           type.value = types.has(kind) ? kind : "all";
+          type.disabled = false;
         }
         version = data.version;
         spaceAvailable = data.spaceAvailable;

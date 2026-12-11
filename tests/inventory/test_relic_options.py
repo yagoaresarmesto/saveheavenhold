@@ -10,7 +10,7 @@ from unittest.mock import patch
 from guardian_tales.accounts.account import AccountStore
 from guardian_tales.accounts.snapshots import CLIENT
 from guardian_tales.inventory.items import inventory_item
-from guardian_tales.inventory.relic_options import APPLY, CHANGE
+from guardian_tales.inventory.relic_options import APPLY, CHANGE, mark_custom_relic
 from guardian_tales.runtime.bootstrap import BootstrapSession
 from guardian_tales.runtime.protocol import PacketError
 from guardian_tales.settlement.village import MAX_REVISION, current_village
@@ -113,6 +113,23 @@ class RelicOptionTests(VillageFixture, unittest.TestCase):
         self.assertEqual(self.apply(), {"User": expected["User"]})
         self.assertEqual(self.store.account.profile(), expected)
         self.assertEqual(self.pending(), [])
+
+    def test_custom_basic_levels_survive_bonus_rerolls_and_basic_rerolls_use_stock_ranges(self):
+        profile = self.store.account.profile()
+        self.target(profile)["RelicOptions"][0]["Level"] = 1000
+        self.save_profile(profile)
+        with self.db:
+            mark_custom_relic(self.db, profile["User"]["Id"], 70, 701)
+        self.call(self.request)
+        self.apply()
+        rows = self.target(self.store.account.profile())["RelicOptions"]
+        self.assertEqual((rows[0]["Level"], rows[2]["Level"]), (1000, 10))
+        self.call(dict(self.request, OptionType=1), sequence=193)
+        self.apply(False, sequence=194)
+        self.assertEqual(self.target(self.store.account.profile())["RelicOptions"], rows)
+        self.call(dict(self.request, OptionType=1), sequence=195)
+        self.apply(sequence=196)
+        self.assertEqual(self.target(self.store.account.profile())["RelicOptions"][0]["Level"], 2)
 
     def test_main_group_roll_preserves_subgroup_and_locked_repeated_slot(self):
         before = self.store.account.profile()

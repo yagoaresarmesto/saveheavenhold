@@ -2,11 +2,12 @@
 """Read the working save and apply bounded relic edits while its backend is stopped."""
 
 import json
+from decimal import Decimal
 from threading import Lock
 
 from guardian_tales.administration.admin_test_items import save_profile
 from guardian_tales.inventory.item_sell import gear_references
-from guardian_tales.inventory.relic_options import target_item
+from guardian_tales.inventory.relic_options import custom_relics, target_item
 from guardian_tales.settlement.village import MAX_REVISION, integer
 
 from .game_save import GameSaveEditor
@@ -75,11 +76,13 @@ class RelicEditor(GameSaveEditor):
                 continue
             key = spec.get("NameWithoutRarity", "")
             family = FAMILIES.get(key, key.replace("_", " ").title() or "Relic")
+            main_pools = self.slot_pools(spec.get("BaseOptions", []))
             self.specs[spec["Id"]] = dict(
                 name=catalog.names.get(spec["Id"], family),
                 family=family,
                 stars=spec["OriginRarity"] + 1,
-                mainPools=self.slot_pools(spec.get("BaseOptions", [])),
+                mainPools=main_pools,
+                customMainPools=[self.custom_pool(pool) for pool in main_pools],
                 pools=self.slot_pools(spec.get("ChangeOptions", [])),
             )
 
@@ -93,14 +96,24 @@ class RelicEditor(GameSaveEditor):
             for pool in slots
         ]
 
+    def custom_pool(self, pool):
+        result = {}
+        for option, (low, _) in pool.items():
+            effect = self.effects[option]
+            if effect["unit"] == "%" and effect["step"] > 0:
+                high = int((100 - Decimal(str(effect["base"]))) // Decimal(str(effect["step"])))
+                if low <= high:
+                    result[option] = (low, high)
+        return result
+
     def info(self):
         with self.guard, self.reader() as db:
             user = self.profile(db)["User"]
             pending = self.pending_items(db, "relic_option_proposals")
-            result = self.listing(user, pending)
+            result = self.listing(user, pending, custom_relics(db, user["Id"]))
         return {**result, **self.status()}
 
-    def listing(self, user, pending):
+    def listing(self, user, pending, custom):
         equipped = gear_references(user["Characters"])
         copies = []
         for item in user["ItemMiscs"]:
@@ -120,6 +133,7 @@ class RelicEditor(GameSaveEditor):
                 dict(
                     id=ident,
                     spec=item["ItemId"],
+                    custom=(ident, item["ItemId"]) in custom,
                     locked=item["Locked"],
                     equipped=ident in equipped,
                     jewels=sum(bool(j) for j in item.get("JewelSlots") or []),
@@ -167,6 +181,7 @@ class RelicEditor(GameSaveEditor):
         spec = self.specs.get(item["ItemId"])
         if spec is None or item["Id"] in self.pending_items(db, "relic_option_proposals"):
             raise ValueError("This relic is unavailable for editing.")
+        custom = (item["Id"], item["ItemId"]) in custom_relics(db, user["Id"])
         slots = option_groups(item)
         seen = set()
         updates = []
@@ -181,7 +196,9 @@ class RelicEditor(GameSaveEditor):
             group = change.get("group", "bonus")
             if not isinstance(group, str) or group not in slots:
                 raise ValueError("Unknown relic option group.")
-            pools = spec[POOL_FIELDS[group]]
+            pools = (
+                spec["customMainPools"] if custom and group == "main" else spec[POOL_FIELDS[group]]
+            )
             index, option, level = change["slot"], change["option"], change["level"]
             if not integer(index, min(len(slots[group]), len(pools)) - 1):
                 raise ValueError("Select an existing relic slot.")

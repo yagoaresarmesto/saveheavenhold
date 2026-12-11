@@ -183,6 +183,13 @@ def remove_owned_items(db, profile, quantities, *, extractable=None):
         "UPDATE local_account SET profile=? WHERE id=1",
         (json.dumps(profile, separators=(",", ":")),),
     )
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='custom_relics'"
+    ).fetchone():
+        db.executemany(
+            "DELETE FROM custom_relics WHERE owner_id=? AND item_id=?",
+            ((user["Id"], ident) for ident in removed),
+        )
     # Fresh imports may predate creation of the in-game option proposal tables.
     for table in ("weapon_option_proposals", "relic_option_proposals"):
         if db.execute(

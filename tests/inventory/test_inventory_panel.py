@@ -1213,6 +1213,66 @@ class InventoryPanelTests(unittest.TestCase):
         self.assertEqual(restricted["stats"]["Level"], "5 / 5")
         self.assertEqual(restricted["actions"], {})
 
+    def test_custom_relic_only_extends_basic_slots_on_the_created_copy(self):
+        profile = self.seed_wallet()
+        profile["User"]["TrainingSlots"] = {}
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db, db:
+            db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+            db.execute("CREATE TABLE imported_account (id INTEGER PRIMARY KEY, startup_reads TEXT)")
+        api = "/api/game/relics"
+        version = self.call(api + "/catalog")["version"]
+        create = dict(version=version, spec=4, custom=True)
+        for spec in (61, 62):
+            with self.assertRaises(HTTPError) as invalid:
+                self.call(api + "/add", dict(create, spec=spec))
+            self.assertEqual(invalid.exception.code, 400)
+            invalid.exception.close()
+        with StateLock(self.root), self.assertRaises(HTTPError) as locked:
+            self.call(api + "/add", create)
+        self.assertEqual(locked.exception.code, 423)
+        locked.exception.close()
+        ident = self.call(api + "/add", create)["id"]
+        with self.assertRaises(HTTPError) as duplicate:
+            self.call(api + "/add", create)
+        self.assertEqual(duplicate.exception.code, 409)
+        duplicate.exception.close()
+        state = self.call(api)
+        custom = next(r for r in state["copies"] if r["id"] == ident)
+        ordinary = next(r for r in state["copies"] if r["id"] != ident)
+        self.assertTrue(custom["custom"])
+        self.assertFalse(ordinary["custom"])
+        change = dict(group="main", slot=0, option=7, level=100)
+
+        def edit(row, **overrides):
+            return self.call(
+                api,
+                dict(
+                    id=row["id"],
+                    revision=state["revision"],
+                    version=row["version"],
+                    changes=[dict(change, **overrides)],
+                ),
+            )
+
+        for row, overrides in (
+            (ordinary, {}),
+            (custom, {"group": "bonus"}),
+            (custom, {"level": 101}),
+            (custom, {"level": 0}),
+        ):
+            with self.assertRaises(HTTPError) as invalid:
+                edit(row, **overrides)
+            self.assertEqual(invalid.exception.code, 400)
+            invalid.exception.close()
+        edit(custom)
+        state = self.call(api)
+        saved = next(r for r in state["copies"] if r["id"] == ident)
+        self.assertEqual(saved["main"][0]["Level"], 100)
+        self.assertEqual(saved["bonus"], custom["bonus"])
+        self.call(api + "/delete", dict(id=ident, spec=4, version=state["inventoryVersion"]))
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM custom_relics").fetchone(), (0,))
+
     def test_add_relic_uses_native_star_slots_and_separate_capacity(self):
         original = self.seed_wallet()["User"]
         api = "/api/game/relics"

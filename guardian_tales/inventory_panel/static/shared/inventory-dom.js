@@ -14,17 +14,25 @@ export function image(url) {
 
 // The level pickers list the current effect's legal values from lowest to highest.
 export function maxSelectedOptions(button, container) {
+  function numbersBelowMaximum() {
+    return Array.from(container.querySelectorAll("input[data-option-level]:enabled"))
+      .filter(input => input.valueAsNumber !== Number(input.max));
+  }
   function belowMaximum() {
     return Array.from(container.querySelectorAll("select[data-option-level]:enabled"))
       .filter(select => select.value !== "" && select.selectedIndex < select.options.length - 1);
   }
   button.onclick = () => {
+    for (const input of numbersBelowMaximum()) {
+      input.value = input.max;
+      input.dispatchEvent(new Event("input"));
+    }
     for (const select of belowMaximum()) {
       select.selectedIndex = select.options.length - 1;
       select.dispatchEvent(new Event("change"));
     }
   };
-  return () => { button.disabled = belowMaximum().length === 0; };
+  return () => { button.disabled = !belowMaximum().length && !numbersBelowMaximum().length; };
 }
 
 export function sizeItemSprite(img, maxScale = 1) {

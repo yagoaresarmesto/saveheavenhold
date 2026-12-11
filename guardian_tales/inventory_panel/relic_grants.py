@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 
 from guardian_tales.accounts.snapshots import CLIENT
-from guardian_tales.inventory.relic_options import roll_slot, valid_pools
+from guardian_tales.inventory.relic_options import mark_custom_relic, roll_slot, valid_pools
 from guardian_tales.settlement.village import integer
 
 from .catalog_grants import CatalogGrants
@@ -57,6 +57,24 @@ class RelicGrants(CatalogGrants):
                 basicSlots=len(pools["1"]),
                 bonusSlots=len(pools["2"]),
             )
+
+    def apply_locked(self, db, body):
+        if not isinstance(body, dict) or "custom" not in body:
+            return super().apply_locked(db, body)
+        spec = body.get("spec")
+        if (
+            body.keys() != {"spec", "version", "custom"}
+            or body["custom"] is not True
+            or not integer(spec, minimum=1)
+            or self.items.get(spec, {}).get("stars") != 5
+            or not all(self.specs[spec]["customMainPools"])
+        ):
+            raise ValueError("Select a five-star relic for customization.")
+        status, result = super().apply_locked(db, {"spec": spec, "version": body["version"]})
+        if status == 200:
+            owner = self.profile(db)["User"]["Id"]
+            mark_custom_relic(db, owner, result["id"], spec)
+        return status, result
 
     def space_available(self, user):
         return (
