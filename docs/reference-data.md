@@ -193,15 +193,18 @@ requests remain read-only, including repeated reports; no records, rewards or
 progression are written. See the
 [standard TimeSpan format](https://learn.microsoft.com/en-us/dotnet/standard/base-types/standard-timespan-format-strings).
 
-### Normal Tower floor 50 trial
+### Normal Tower enemy levels
 
-Run `python -m guardian_tales tower-floor-50 enable --reference-dir local/client-data-358/reference`
-to serve visible enemy level 130 on normal Tower floor 50 (stage 202010050).
-To restore the level supplied by the installed catalog, use the same command with
-`restore`. Fully close and reopen the game after either change so it requests
-the updated stage table. The backend stores the selection beside its local
-references. The original 3.58 floor has visible base level 60. Individual enemy
-or boss behavior still needs verification in combat.
+Open [Game modes → Towers](http://127.0.0.1:17658/towers), choose a floor range
+and select a floor. The directory uses the installed Normal Tower stage catalog
+and artwork. Close the game, choose a visible enemy level between **1 and 180**
+and click **Apply level**. **Restore original** returns just that floor to its
+installed level. Reopen the game after editing to load the updated stage table.
+
+The earlier `tower-floor-50 enable` and `restore` commands still operate on
+floor 50 and share the panel's settings. Existing trial selections carry over.
+On Android 3.58 the original visible level for floor 50 is 60. The boss was
+confirmed at level 130 in combat after applying the override.
 
 ### Per-stage enemy levels
 

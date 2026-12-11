@@ -8,6 +8,7 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
+from guardian_tales.modes import tower_levels
 from guardian_tales.modes.expedition.expedition_levels import LevelSelectionChanged
 from guardian_tales.modes.guild import meteor_calendar
 from guardian_tales.modes.guild.guild_raid import RaidSelectionChanged
@@ -42,6 +43,7 @@ from .orbital_lift.adapter import OrbitalChanged, OrbitalEditor
 from .raid import adapter as raid
 from .tetis import sprites as tetis_sprites
 from .tetis.adapter import TetisChanged, TetisEditor
+from .towers import artwork as tower_art
 
 ROOT = Path(__file__).parent
 
@@ -107,6 +109,13 @@ MODES = (
         Editor(expedition.state, expedition.apply, LevelSelectionChanged),
     ),
     Mode(
+        "towers",
+        "/towers",
+        "Towers",
+        "Towers",
+        Editor(tower_levels.state, tower_levels.apply, tower_levels.LevelChanged),
+    ),
+    Mode(
         "orbital-lift",
         "/orbital-lift",
         "Orbital Lift",
@@ -146,6 +155,10 @@ for mode in MODES:
     for suffix, mime in (("css", CSS), ("js", JS)):
         FILES[f"/{mode.slug}.{suffix}"] = (mode.directory / f"panel.{suffix}", mime)
 MEDIA = {
+    **{
+        f"/towers/{name}.png": (partial(tower_art.image, name=name), "image/png")
+        for name in tower_art.IMAGES
+    },
     **{
         f"/tetis/specialty/{frame}.png": (partial(UI.read, frame=frame), "image/png")
         for frame in (

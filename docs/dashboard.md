@@ -89,6 +89,10 @@ keeps your saved enemy levels. Fully reopen the game to load the selected mode.
 
 Use the Solo Expedition district map to select a gate and browse its stages. Drag or swipe to pan, use **+** to zoom and **Fit map** for the overview. Search the directory by stage name or ID to reach unexplored or event stages. **All stages** changes the full catalog even if you have filtered the list. Set a level (1–220 in the matching pack) or restore the original values. Close the game before editing, then restart the backend and reopen it. Practice entry in the game requires the trial and an unlocked stage. [Solo Expedition setup](reference-data.md#solo-expedition-practice) · [Enemy levels](reference-data.md#per-stage-enemy-levels)
 
+### Towers
+
+Choose a range of ten floors in **Game modes → Towers**, then select a floor to see its original and configured enemy levels. Close the game, choose a level from 1 to 180 and click **Apply level**. Use **Restore original** to reset that floor and reopen Guardian Tales to load the change. [Normal Tower enemy levels](reference-data.md#normal-tower-enemy-levels)
+
 ### Orbital Lift
 
 The in-game preset editor has 15 team slots when the backend serves the matching

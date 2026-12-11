@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from guardian_tales.modes import tower_trial
+from guardian_tales.modes import tower_levels, tower_trial
 from guardian_tales.modes.expedition import unexplored
 from guardian_tales.modes.guild.raid_static import compress, digest, source_tables
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
@@ -188,6 +188,50 @@ class SoloDungeonTests(unittest.TestCase):
                     self.call("/static-data/check-update", {"Checksum": last_checksum})["UpToDate"]
                 )
                 self.assertEqual(refs.read_bytes("static_data_get.bin"), original)
+
+    def test_tower_editor_preserves_legacy_and_independent_floor_settings(self):
+        first = dict(Id=202010001, StageNo=1, Event=["Tower"], StandardLevel={"Default": 4})
+        last = dict(
+            first, Id=tower_trial.STAGE_ID, StageNo=50, Tilemap={"Default": "tower_boss_05"}
+        )
+        other = dict(last, Id=202020050)
+        self.write_tables({"stages": [first, last, other], "__checksum__": "stock"})
+        refs = self.store.references
+        path = refs.directory / tower_levels.SELECTION
+        path.write_text('{"revision":7,"enabled":true}', encoding="utf-8")
+        state = tower_levels.state(refs)
+        self.assertEqual([(r["floor"], r["level"]) for r in state["floors"]], [(1, 5), (50, 130)])
+        self.assertEqual(state["floors"][-1]["kind"], "boss")
+        edit = dict(stage=first["Id"], level=180, revision=7)
+        for invalid in [
+            dict(level=0),
+            dict(level=181),
+            dict(level=1.5),
+            dict(level=True),
+            dict(stage=other["Id"]),
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                tower_levels.apply(refs, {**edit, **invalid})
+        tower_levels.apply(refs, edit)
+        with self.assertRaises(tower_levels.LevelChanged):
+            tower_levels.apply(refs, edit)
+        stages = json.loads(
+            source_tables(self.session.handle(request("/static-data/get", {})).body)["stages"][1]
+        )
+        self.assertEqual(
+            [r["StandardLevel"] for r in stages],
+            [
+                {"Default": 4, "KakaoGlobal": 179},
+                {"Default": 4, "KakaoGlobal": 129},
+                {"Default": 4},
+            ],
+        )
+        tower_trial.configure(refs, False)
+        tower_levels.apply(refs, dict(edit, level=1, revision=9))
+        state = tower_levels.state(refs)
+        self.assertEqual([r["level"] for r in state["floors"]], [1, 5])
+        tower_levels.apply(refs, dict(stage=first["Id"], restore=True, revision=state["revision"]))
+        self.assertFalse(any(row["custom"] for row in tower_levels.state(refs)["floors"]))
 
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(

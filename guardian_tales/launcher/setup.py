@@ -136,6 +136,7 @@ _MODE_FILES = (
     "kamazone_season_run_*.json",
     "kamazone_benefits_*.json",
     "orbital_enemy_level.json",
+    "tower_floor_50_trial.json",
     "expedition_levels.json",
     "tetis_map_trial.json",
     "head-hunter-strings-*.key",

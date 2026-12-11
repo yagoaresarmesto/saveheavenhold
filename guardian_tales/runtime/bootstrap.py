@@ -102,7 +102,7 @@ from guardian_tales.modes import (
     rift,
     single_raid,
     solo_dungeons,
-    tower_trial,
+    tower_levels,
 )
 from guardian_tales.modes.expedition import (
     coop_coins,
@@ -1567,8 +1567,8 @@ class BootstrapSession:
                         name,
                         value,
                         orbital_seed,
-                        tower_trial.selection,
-                        tower_trial.prepare,
+                        tower_levels.selection,
+                        tower_levels.prepare,
                     )
 
                 seed = meteor_calendar.bootstrap_seed(

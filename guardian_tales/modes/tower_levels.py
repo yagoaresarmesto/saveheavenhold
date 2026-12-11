@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Per-floor enemy levels for the normal Tower, applied to the Global static response."""
+
+import json
+from functools import lru_cache
+
+from guardian_tales.content.stage_levels import pack_stage_levels
+from guardian_tales.modes.guild.punchking_static import atomic_write
+from guardian_tales.modes.guild.raid_static import decode, records, source_tables
+from guardian_tales.modes.solo_dungeons import region
+from guardian_tales.runtime.state_lock import StateLock
+from guardian_tales.settlement.village import integer
+
+MAX_LEVEL = 180
+NORMAL_TOWER = 20201
+# Keep the original file and lock so the floor-50 CLI and web panel share one revision.
+SELECTION = "tower_floor_50_trial.json"
+
+
+class LevelChanged(ValueError):
+    pass
+
+
+def selection(refs):
+    if not (refs.directory / SELECTION).exists():
+        return (), 0
+    data = refs.json(SELECTION)
+    if not isinstance(data, dict) or not integer(data.get("revision"), minimum=1):
+        raise ValueError("Invalid Tower settings revision")
+    if set(data) == {"revision", "enabled"} and type(data["enabled"]) is bool:
+        return (((202010050, 130),) if data["enabled"] else ()), data["revision"]
+    overrides = data.get("levels")
+    if not isinstance(overrides, dict) or any(
+        not key.isascii()
+        or not key.isdecimal()
+        or str(int(key)) != key
+        or not integer(value, MAX_LEVEL, 1)
+        for key, value in overrides.items()
+    ):
+        raise ValueError("Invalid Tower floor levels")
+    return tuple(sorted((int(k), v) for k, v in overrides.items())), data["revision"]
+
+
+@lru_cache(maxsize=2)
+def catalog(body):
+    tables = source_tables(body)
+    if not {"stages", "__checksum__"} <= tables.keys():
+        raise ValueError("Missing Tower stage tables")
+    return _floors(json.loads(tables["stages"][1]))
+
+
+def _floors(stages):
+    result = {}
+    for row in stages:
+        ident = row["Id"]
+        if ident // 10000 != NORMAL_TOWER or "Tower" not in (row.get("Event") or []):
+            continue
+        floor = row["StageNo"]
+        if not integer(floor, 50, 1) or ident != NORMAL_TOWER * 10000 + floor:
+            continue
+        original = region(row.get("StandardLevel"))
+        if (
+            ident in result
+            or not isinstance(row.get("StandardLevel"), dict)
+            or not integer(original)
+        ):
+            raise ValueError("Invalid original Tower floor level")
+        tile = (region(row.get("Tilemap")) or "").split("_")
+        kind = tile[1] if len(tile) >= 3 and tile[0] == "tower" else "stage"
+        result[ident] = dict(id=ident, floor=floor, original=original + 1, kind=kind)
+    if not result:
+        raise ValueError("Normal Tower floors are missing from the installed catalog")
+    return result
+
+
+@lru_cache(maxsize=2)
+def prepare(body, levels, revision):
+    overrides = dict(levels)
+    lines, tables = records(decode(body))
+    content = tables["stages"][1]
+    if overrides:
+        stages = json.loads(content)
+        if not overrides.keys() <= _floors(stages).keys():
+            raise ValueError("Unknown normal Tower floor in saved settings")
+        for row in stages:
+            if row["Id"] in overrides:
+                row["StandardLevel"]["KakaoGlobal"] = overrides[row["Id"]] - 1
+        content = json.dumps(stages, ensure_ascii=False, separators=(",", ":"))
+    return pack_stage_levels(lines, tables, content, revision, b"local-tower-floor-50-v1")
+
+
+def state(refs):
+    pairs, revision = selection(refs)
+    overrides = dict(pairs)
+    floors = catalog(refs.read_bytes("static_data_get.bin"))
+    return {
+        "floors": [
+            dict(row, level=overrides.get(key, row["original"]), custom=key in overrides)
+            for key, row in sorted(floors.items())
+        ],
+        "revision": revision,
+        "maxLevel": MAX_LEVEL,
+    }
+
+
+def set_level(refs, stage, level, *, expected_revision=None):
+    with StateLock(refs.directory, filename=".tower_floor_50.lock"):
+        pairs, revision = selection(refs)
+        if expected_revision is not None and revision != expected_revision:
+            raise LevelChanged("Tower levels changed. Review the current floor and try again.")
+        source = refs.read_bytes("static_data_get.bin")
+        floors = catalog(source)
+        if not integer(stage, minimum=1) or stage not in floors:
+            raise ValueError("Choose a floor from the normal Tower")
+        if level is not None and not integer(level, MAX_LEVEL, 1):
+            raise ValueError("Choose an enemy level from 1 to 180")
+        overrides = dict(pairs)
+        if level is None or level == floors[stage]["original"]:
+            overrides.pop(stage, None)
+        else:
+            overrides[stage] = level
+        updated = tuple(sorted(overrides.items()))
+        if updated != pairs:
+            revision += 1
+            prepare(source, updated, revision)
+            atomic_write(
+                refs.directory / SELECTION,
+                json.dumps({"revision": revision, "levels": overrides}).encode(),
+            )
+        return revision
+
+
+def apply(refs, body):
+    if not isinstance(body, dict) or not integer(body.get("revision")):
+        raise ValueError("Reload Towers before editing")
+    if body.keys() == {"stage", "level", "revision"} and integer(body["level"], MAX_LEVEL, 1):
+        level = body["level"]
+    elif body.keys() == {"stage", "restore", "revision"} and body["restore"] is True:
+        level = None
+    else:
+        raise ValueError("Choose a level from 1 to 180 or restore the original level")
+    set_level(refs, body["stage"], level, expected_revision=body["revision"])
