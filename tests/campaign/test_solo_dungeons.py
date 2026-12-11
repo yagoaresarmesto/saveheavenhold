@@ -288,6 +288,47 @@ class SoloDungeonTests(unittest.TestCase):
             json.loads(source_tables(packet.body)["stages"][1]), [floor, second, other]
         )
 
+    def test_heavenhold_single_and_bulk_edits_preserve_normal_tower(self):
+        normal = dict(Id=202010001, StageNo=1, Event=["Tower"], StandardLevel={"Default": 9})
+        first = dict(normal, Id=202020001, StandardLevel={"Default": 59})
+        last = dict(
+            normal, Id=202020090, StageNo=90, StandardLevel={"Default": 72, "KakaoGlobal": 89}
+        )
+        stages = [normal, first, last]
+        self.write_tables({"stages": stages, "__checksum__": "stock"})
+        refs = self.store.references
+        tower = tower_levels.HEAVENHOLD_TOWER
+        tower_levels.set_level(refs, "all", 130)
+        self.assertEqual(
+            [r["floor"] for r in tower_levels.state(refs, tower=tower)["floors"]], [1, 90]
+        )
+        with self.assertRaises(ValueError):
+            tower_levels.set_level(refs, normal["Id"], 180, tower=tower)
+        tower_levels.apply(refs, dict(stage="all", level=180, revision=1), tower=tower)
+        tower_levels.apply(refs, dict(stage=first["Id"], restore=True, revision=2), tower=tower)
+
+        def served_levels():
+            packet = self.session.handle(request("/static-data/get", {}))
+            return [r["StandardLevel"] for r in json.loads(source_tables(packet.body)["stages"][1])]
+
+        self.assertEqual(
+            served_levels(),
+            [
+                {"Default": 9, "KakaoGlobal": 129},
+                first["StandardLevel"],
+                {"Default": 72, "KakaoGlobal": 179},
+            ],
+        )
+        tower_levels.apply(refs, dict(stage=first["Id"], level=150, revision=3), tower=tower)
+        tower_levels.apply(refs, dict(stage="all", restore=True, revision=4), tower=tower)
+        self.assertEqual(
+            served_levels(),
+            [{"Default": 9, "KakaoGlobal": 129}, first["StandardLevel"], last["StandardLevel"]],
+        )
+        self.assertEqual(
+            [row["level"] for row in tower_levels.state(refs, tower=tower)["floors"]], [60, 90]
+        )
+
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(
             {

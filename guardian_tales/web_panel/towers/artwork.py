@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Render the Normal Tower's isometric rooms from the installed type_a prefabs."""
+"""Render isometric Tower rooms from each tower's installed prefabs."""
 
 from functools import lru_cache
 from io import BytesIO
@@ -21,15 +21,18 @@ IMAGES = (*sorted(ROOMS), "table", *MARKERS)
 _lock = Lock()
 
 
-@lru_cache(maxsize=1)
-def _pieces(path, stamp):
-    """Project the bronze game-piece meshes onto the front of each room."""
+@lru_cache(maxsize=2)
+def _pieces(path, stamp, bundle):
+    """Project the game-piece meshes onto the front of each room."""
     import math
 
     import UnityPy
     from PIL import Image, ImageDraw
     from UnityPy.helpers.MeshHelper import MeshHandler
 
+    base_color, figure_color = (
+        ((31, 143, 111), (70, 115, 116)) if bundle == "type_b" else ((156, 99, 50), (135, 80, 51))
+    )
     meshes = {}
     for obj in UnityPy.load(path.read_bytes()).objects:
         if obj.type.name == "Mesh" and obj.peek_name() in {
@@ -65,7 +68,7 @@ def _pieces(path, stamp):
                 sign = 1 if nx + 0.82 * ny - nz > 0 else -1
                 light = max(0, sign * (-0.36 * nx + 0.83 * ny - 0.43 * nz) / length)
                 shade = 0.42 + 0.58 * light
-                color = (156, 99, 50) if not lift else (135, 80, 51)
+                color = figure_color if lift else base_color
                 depth = sum(x + 0.82 * y - z for x, y, z in (u, v, w))
                 faces.append(
                     (
@@ -139,10 +142,13 @@ def _board(path, stamp):
         if not pieces:
             raise ValueError(f"Missing Tower room artwork: {room}")
         canvas = Image.new("RGBA", (432, 304))
-        # A pale board edge supports the transparent floor tiles in the game.
+        # The board edge supports the transparent floor tiles.
         tile_boxes = [(left, top) for depth, _, left, top in pieces if not depth[0]]
         draw = ImageDraw.Draw(canvas)
-        for offset, fill in ((9, "#856e50"), (0, "#dacbab")):
+        side, top_color = (
+            ("#273333", "#465657") if path.name == "type_b" else ("#856e50", "#dacbab")
+        )
+        for offset, fill in ((9, side), (0, top_color)):
             for left, top in tile_boxes:
                 cx, cy = left + 16, top + 10 + offset
                 draw.polygon(
@@ -154,8 +160,8 @@ def _board(path, stamp):
     return textures
 
 
-def image(references, *, name):
-    path = references.directory.parent / "resources/files/AssetBundles/Android/ui/tower/type_a"
+def image(references, *, name, bundle="type_a"):
+    path = references.directory.parent / "resources/files/AssetBundles/Android/ui/tower" / bundle
     if not path.is_file() or not decoder_available():
         raise FileNotFoundError(
             "Tower artwork requires the installed Tower UI bundle and panel-art"
@@ -176,9 +182,9 @@ def image(references, *, name):
             pixels = _board(path, stamp)[MARKERS.get(name, name)]
             if mesh_stamp:
                 pixels = pixels.copy()
-                pixels.alpha_composite(_pieces(base, mesh_stamp)[name], (181, 117))
+                pixels.alpha_composite(_pieces(base, mesh_stamp, bundle)[name], (181, 117))
         output = BytesIO()
         pixels.save(output, format="PNG")
         return output.getvalue()
 
-    return cached_art(path, ("normal-tower-board-v4", name), (stamp, mesh_stamp), render)
+    return cached_art(path, ("tower-board-v5", name), (stamp, mesh_stamp), render)

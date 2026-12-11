@@ -193,16 +193,15 @@ requests remain read-only, including repeated reports; no records, rewards or
 progression are written. See the
 [standard TimeSpan format](https://learn.microsoft.com/en-us/dotnet/standard/base-types/standard-timespan-format-strings).
 
-### Normal Tower enemy levels
+### Tower enemy levels
 
-Open [Game modes → Towers](http://127.0.0.1:17658/towers), select a floor on the map
-or use the floor dropdown. The map uses the installed Normal Tower stage catalog
-and artwork. Close the game, choose a visible enemy level between **1 and 180**
+Open [Game modes → Towers](http://127.0.0.1:17658/towers), choose **Normal Tower** or **Heavenhold Tower**, then select a floor on the map
+or use the floor dropdown. Each map uses its own installed stage catalog and artwork. Close the game, choose a visible enemy level between **1 and 180**
 and click **Apply to floor** or **Apply to all floors**. **Restore original** returns just that floor to its
-installed level. **Restore all original levels** resets every Normal Tower floor to its own catalog level. Reopen the game after editing to load the updated stage table.
+installed level. **Restore all original levels** resets every floor in the selected tower to its own catalog level. Reopen the game after editing to load the updated stage table.
 
 The earlier `tower-floor-50 enable` and `restore` commands still operate on
-floor 50 and share the panel's settings. Existing trial selections carry over.
+Normal Tower floor 50 and share the panel's settings. Existing trial selections carry over.
 On Android 3.58 the original visible level for floor 50 is 60. The boss was
 confirmed at level 130 in combat after applying the override.
 

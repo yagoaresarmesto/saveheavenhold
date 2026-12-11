@@ -1,11 +1,11 @@
 import { $, feedback, setArtwork } from "/panel.js";
 
-const endpoint = "/api/towers";
+function towerPath() { return $("tower").value === "heavenhold" ? "/towers/heavenhold" : "/towers"; }
 const types = {boss: "Boss", puzzle: "Puzzle", battle: "Battle", run: "Run", battlepuzzle: "Battle & puzzle"};
 let data, selected;
 let busy = false;
 
-function art(row) { return "/towers/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png"; }
+function art(row) { return towerPath() + "/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png"; }
 
 function choose(row) {
   if (!row || busy) return;
@@ -40,7 +40,7 @@ function roomNode(index, center) {
   const scene = document.createElement("img");
   scene.alt = "";
   scene.draggable = false;
-  setArtwork(scene, "/towers/room_" + roomImage(kind) + ".png");
+  setArtwork(scene, towerPath() + "/room_" + roomImage(kind) + ".png");
   section.append(scene);
   if (!row) return section;
   const target = document.createElement("button");
@@ -118,9 +118,11 @@ function render() {
 }
 
 async function refresh(message = "", warning = false) {
+  busy = true;
+  $("tower").disabled = true;
   $("retry").hidden = true;
   try {
-    const response = await fetch(endpoint, {cache: "no-store"});
+    const response = await fetch("/api" + towerPath(), {cache: "no-store"});
     const latest = await response.json();
     if (!response.ok) throw new Error(latest.error || "Could not load floors.");
     data = latest;
@@ -130,6 +132,7 @@ async function refresh(message = "", warning = false) {
       data.floors.find(row => row.custom) || data.floors[0];
     busy = false;
     render();
+    $("tower-layout").hidden = false;
     feedback(message, warning);
   } catch (error) {
     busy = true;
@@ -137,16 +140,19 @@ async function refresh(message = "", warning = false) {
     else $("summary").textContent = "Floors unavailable";
     feedback([message, error.message].filter(Boolean).join(" "), true);
     $("retry").hidden = false;
+  } finally {
+    $("tower").disabled = false;
   }
 }
 
 async function save(change) {
-  if (busy) return;
+  if (busy || !selected) return;
   busy = true;
+  $("tower").disabled = true;
   const body = {stage: selected.id, revision: data.revision, ...change};
   render();
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch("/api" + towerPath(), {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
     });
     if (!response.ok) {
@@ -169,6 +175,15 @@ $("editor").onsubmit = event => {
 $("apply-all").onclick = () => save({stage: "all", level: $("level").valueAsNumber});
 $("restore").onclick = () => save({restore: true});
 $("restore-all").onclick = () => save({stage: "all", restore: true});
+$("tower").onchange = () => {
+  selected = null;
+  data = null;
+  $("tower-layout").hidden = true;
+  $("tower").closest("main").dataset.tower = $("tower").value;
+  $("summary").textContent = "Loading floors…";
+  feedback("");
+  refresh();
+};
 $("retry").onclick = () => refresh();
 $("level").oninput = checkLevel;
 $("jump").onchange = () => choose(data.floors.find(row => row.id === Number($("jump").value)));

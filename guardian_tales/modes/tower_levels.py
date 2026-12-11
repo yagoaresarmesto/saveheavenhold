@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-floor enemy levels for the normal Tower, applied to the Global static response."""
+"""Per-floor enemy levels for the Normal and Heavenhold Towers, applied to the Global static response."""
 
 import json
 from functools import lru_cache
@@ -13,6 +13,8 @@ from guardian_tales.settlement.village import integer
 
 MAX_LEVEL = 180
 NORMAL_TOWER = 20201
+HEAVENHOLD_TOWER = 20202
+FLOOR_LIMITS = {NORMAL_TOWER: 50, HEAVENHOLD_TOWER: 90}
 # Keep the original file and lock so the floor-50 CLI and web panel share one revision.
 SELECTION = "tower_floor_50_trial.json"
 
@@ -64,10 +66,11 @@ def _floors(stages):
     result = {}
     for row in stages:
         ident = row["Id"]
-        if ident // 10000 != NORMAL_TOWER or "Tower" not in (row.get("Event") or []):
+        tower = ident // 10000
+        if tower not in FLOOR_LIMITS or "Tower" not in (row.get("Event") or []):
             continue
         floor = row["StageNo"]
-        if not integer(floor, 50, 1) or ident != NORMAL_TOWER * 10000 + floor:
+        if not integer(floor, FLOOR_LIMITS[tower], 1) or ident != tower * 10000 + floor:
             continue
         original = region(row.get("StandardLevel"))
         if (
@@ -95,7 +98,7 @@ def _floors(stages):
             rewards=drops,
         )
     if not result:
-        raise ValueError("Normal Tower floors are missing from the installed catalog")
+        raise ValueError("Tower floors are missing from the installed catalog")
     return result
 
 
@@ -107,7 +110,7 @@ def prepare(body, levels, revision):
     if overrides:
         stages = json.loads(content)
         if not overrides.keys() <= _floors(stages).keys():
-            raise ValueError("Unknown normal Tower floor in saved settings")
+            raise ValueError("Unknown Tower floor in saved settings")
         for row in stages:
             if row["Id"] in overrides:
                 row["StandardLevel"]["KakaoGlobal"] = overrides[row["Id"]] - 1
@@ -115,10 +118,17 @@ def prepare(body, levels, revision):
     return pack_stage_levels(lines, tables, content, revision, b"local-tower-floor-50-v1")
 
 
-def state(refs):
+def _tower_floors(source, tower):
+    floors = {key: row for key, row in catalog(source).items() if key // 10000 == tower}
+    if not floors:
+        raise ValueError("The selected tower is missing from the installed catalog")
+    return floors
+
+
+def state(refs, *, tower=NORMAL_TOWER):
     pairs, revision = selection(refs)
     overrides = dict(pairs)
-    floors = catalog(refs.read_bytes("static_data_get.bin"))
+    floors = _tower_floors(refs.read_bytes("static_data_get.bin"), tower)
     return {
         "floors": [
             dict(row, level=overrides.get(key, row["original"]), custom=key in overrides)
@@ -129,15 +139,15 @@ def state(refs):
     }
 
 
-def set_level(refs, stage, level, *, expected_revision=None):
+def set_level(refs, stage, level, *, tower=NORMAL_TOWER, expected_revision=None):
     with StateLock(refs.directory, filename=".tower_floor_50.lock"):
         pairs, revision = selection(refs)
         if expected_revision is not None and revision != expected_revision:
             raise LevelChanged("Tower levels changed. Review the current floor and try again.")
         source = refs.read_bytes("static_data_get.bin")
-        floors = catalog(source)
+        floors = _tower_floors(source, tower)
         if stage != "all" and (not integer(stage, minimum=1) or stage not in floors):
-            raise ValueError("Choose a floor from the normal Tower")
+            raise ValueError("Choose a floor from the selected tower")
         if level is not None and not integer(level, MAX_LEVEL, 1):
             raise ValueError("Choose an enemy level from 1 to 180")
         overrides = dict(pairs)
@@ -157,7 +167,7 @@ def set_level(refs, stage, level, *, expected_revision=None):
         return revision
 
 
-def apply(refs, body):
+def apply(refs, body, *, tower=NORMAL_TOWER):
     if not isinstance(body, dict) or not integer(body.get("revision")):
         raise ValueError("Reload Towers before editing")
     if body.keys() == {"stage", "level", "revision"} and integer(body["level"], MAX_LEVEL, 1):
@@ -166,4 +176,4 @@ def apply(refs, body):
         level = None
     else:
         raise ValueError("Choose a level from 1 to 180 or restore the original level")
-    set_level(refs, body["stage"], level, expected_revision=body["revision"])
+    set_level(refs, body["stage"], level, tower=tower, expected_revision=body["revision"])

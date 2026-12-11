@@ -1,5 +1,19 @@
 .towers-page { max-width: 1280px; }
 .tower-banner { min-height: 100px; background: linear-gradient(110deg, #263646, #34343b 70%, #534334); }
+.tower-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.tower-choice { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); z-index: 1; }
+.tower-choice select { width: auto; min-width: 175px; }
+.tower-layout[hidden] { display: none; }
+.towers-page[data-tower="heavenhold"] .tower-banner { background: linear-gradient(110deg, #173641, #193b3c 75%, #23534f); }
+.towers-page[data-tower="heavenhold"] #board { background: #102323; }
+.towers-page[data-tower="heavenhold"] #board::before {
+  inset: 0; transform: none;
+  background: radial-gradient(circle at 23% 32%, #93dfdf 0 .7px, transparent 2px) 0 0 / 207px 143px,
+    radial-gradient(circle at 66% 80%, #609999 0 .6px, transparent 2px) 0 0 / 281px 189px,
+    url("/towers/heavenhold/table.png") center / cover;
+}
+.towers-page[data-tower="heavenhold"] #board::after { background: radial-gradient(ellipse at center, transparent 40%, #03161780); }
+.towers-page[data-tower="heavenhold"] .floor-preview { background: radial-gradient(ellipse at 15% 100%, #28625e, #203643 70%); }
 .tower-summary { margin-top: 6px; color: #d7dbe1; font-variant-numeric: tabular-nums; }
 .tower-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 32%); gap: 16px; margin-block: 16px; align-items: start; }
 .tower-actions { display: flex; gap: 7px; flex-wrap: wrap; }

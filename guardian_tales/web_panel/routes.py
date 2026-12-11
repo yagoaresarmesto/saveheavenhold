@@ -133,6 +133,11 @@ MODES = (
 )
 PAGES = {mode.path: mode for mode in MODES}
 API = {f"/api/{mode.slug}": mode.editor for mode in MODES}
+API["/api/towers/heavenhold"] = Editor(
+    partial(tower_levels.state, tower=tower_levels.HEAVENHOLD_TOWER),
+    partial(tower_levels.apply, tower=tower_levels.HEAVENHOLD_TOWER),
+    tower_levels.LevelChanged,
+)
 API["/api/orbital-lift/boards"] = Editor(
     orbital_boards.state, orbital_boards.apply, orbital_levels.LevelChanged
 )
@@ -157,7 +162,11 @@ for mode in MODES:
         FILES[f"/{mode.slug}.{suffix}"] = (mode.directory / f"panel.{suffix}", mime)
 MEDIA = {
     **{
-        f"/towers/{name}.png": (partial(tower_art.image, name=name), "image/png")
+        f"/towers/{prefix}{name}.png": (
+            partial(tower_art.image, name=name, bundle=bundle),
+            "image/png",
+        )
+        for prefix, bundle in (("", "type_a"), ("heavenhold/", "type_b"))
         for name in tower_art.IMAGES
     },
     **{
