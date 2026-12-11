@@ -23,7 +23,16 @@ def source_seasons(path, stamp):
     table = source_tables(path.read_bytes()).get("guildmeteor")
     if table is None:
         raise ValueError("Meteor Excavation needs the matching client tables")
-    return {row["Id"]: row["SeasonId"] for row in json.loads(table[1])["Seasons"]}
+    catalog = json.loads(table[1])
+    daily = {
+        row["Id"]: {"type": row["Type"], "target": row["Value"], "picks": row["PickAxe"]}
+        for row in catalog.get("Missions", [])
+        if row.get("ResetType") == "Daily"
+    }
+    return {
+        row["Id"]: [daily[mid] for mid in row.get("MeteorMissions", []) if mid in daily]
+        for row in catalog["Seasons"]
+    }
 
 
 def selection(references):
@@ -31,27 +40,34 @@ def selection(references):
     return references.json(FILENAME) if path.is_file() else None
 
 
-def active(references, now):
-    selected = selection(references)
+def _active_until(selected, now):
     if selected and selected["season"] is not None:
         start = datetime.fromisoformat(selected["start"])
-        if start <= now < start + timedelta(days=7):
-            return selected["season"]
+        end = start + timedelta(days=7)
+        if start <= now < end:
+            return end
     return None
+
+
+def active(references, now):
+    selected = selection(references)
+    return selected["season"] if _active_until(selected, now) else None
 
 
 def state(references):
     path = references.directory / "static_data_get.bin"
-    ids = source_seasons(path, path.stat().st_mtime_ns)
+    seasons = source_seasons(path, path.stat().st_mtime_ns)
     dates = [
-        {"id": sid, "date": date.date().isoformat()}
+        {"id": sid, "date": date.date().isoformat(), "missions": seasons[sid]}
         for date, sid in reversed(load_catalog(references))
-        if sid in ids
+        if sid in seasons
     ]
     current = selection(references) or {}
+    end = _active_until(current, datetime.now(timezone.utc))
     return {
         "seasons": dates,
-        "active": active(references, datetime.now(timezone.utc)),
+        "active": current["season"] if end else None,
+        "activeUntil": end.isoformat() if end else None,
         "revision": current.get("revision", 0),
     }
 

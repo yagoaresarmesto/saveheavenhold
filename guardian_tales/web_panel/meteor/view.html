@@ -1,20 +1,41 @@
-<main>
-  <section class="banner" aria-labelledby="page-title">
-    <div class="banner-copy"><h1 id="page-title">Meteor <em>Excavation</em></h1></div>
-  </section>
-  <section class="surface collection">
-    <header class="panel-heading"><h2>Season selection</h2></header>
-    <form id="meteor-editor">
-      <fieldset id="meteor-controls" disabled>
-        <label for="meteor-season">Season</label>
-        <select id="meteor-season"></select>
-        <div class="actions">
-          <button type="submit" class="primary">Activate for 7 days</button>
-          <button type="button" id="meteor-restore">Restore calendar</button>
-        </div>
-      </fieldset>
-      <p id="meteor-status" role="status"></p>
-      <p id="feedback" aria-live="polite" hidden></p>
-    </form>
-  </section>
+<main class="meteor-page">
+  <header class="meteor-hero" aria-labelledby="page-title">
+    <div class="meteor-hero-copy">
+      <h1 id="page-title">Meteor<br><em>Excavation</em></h1>
+      <p id="meteor-summary" role="status">Loading seasons…</p>
+    </div>
+  </header>
+
+  <form id="meteor-editor">
+    <fieldset id="meteor-controls" disabled>
+      <legend class="sr">Meteor Excavation calendar</legend>
+      <div class="meteor-columns">
+        <section class="surface meteor-archive" aria-labelledby="archive-title">
+          <header class="meteor-head">
+            <h2 id="archive-title">Season archive</h2>
+            <label class="year-filter" for="meteor-year">Year <select id="meteor-year"></select></label>
+          </header>
+          <fieldset id="meteor-season"><legend class="sr">Choose a season</legend></fieldset>
+        </section>
+
+        <section class="surface meteor-detail" aria-labelledby="season-title">
+          <div class="meteor-selection">
+            <h2 id="season-title">Season details</h2>
+            <p id="meteor-date"></p>
+          </div>
+          <section id="mission-section" aria-labelledby="mission-title" hidden>
+            <h3 id="mission-title">Daily missions</h3>
+            <ul id="meteor-missions"></ul>
+          </section>
+          <button type="submit" class="primary-action" id="meteor-activate" disabled>Activate for 7 days</button>
+          <div class="calendar-state">
+            <div><h3>Current calendar</h3><p id="meteor-status" role="status">Loading…</p></div>
+            <button type="button" class="meteor-secondary" id="meteor-restore" disabled>Restore calendar</button>
+          </div>
+        </section>
+      </div>
+    </fieldset>
+    <p id="feedback" aria-live="polite" hidden></p>
+    <button type="button" class="meteor-secondary" id="meteor-retry" hidden>Reload calendar</button>
+  </form>
 </main>

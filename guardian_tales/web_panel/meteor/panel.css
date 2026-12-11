@@ -1,9 +1,67 @@
-#meteor-editor {
-  padding: 1.25rem;
+.meteor-page {
+  --sand: #ffd18b;
+  width: min(1120px, 94%); margin-inline: auto;
 }
-
-#meteor-editor select {
-  display: block;
-  margin: .5rem 0 1rem;
-  max-width: 100%;
+.meteor-hero {
+  position: relative; isolation: isolate; overflow: hidden;
+  min-height: clamp(185px, 21vw, 260px); display: flex; align-items: center;
+  border-radius: 12px; border: 1px solid #625449;
+  background: linear-gradient(110deg, #211d22 24%, #584235 76%, #a47846);
+}
+.meteor-hero::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 0 0 23%;
+  background: url("/meteor/excavation.webp") 50% 31% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 36%);
+}
+.meteor-hero-copy { padding: clamp(20px, 3.2vw, 44px); }
+.meteor-hero h1 {
+  margin: 0; color: #fff3dc; font-size: clamp(2.5rem, 5vw, 4.65rem);
+  line-height: .89; letter-spacing: -.05em; text-shadow: 0 3px 12px #2319138c;
+}
+.meteor-hero h1 em { color: var(--sand); }
+#meteor-summary { margin-top: 16px; color: #efdeca; font-size: .91rem; font-variant-numeric: tabular-nums; }
+.meteor-columns { display: grid; grid-template-columns: minmax(270px, .87fr) minmax(0, 1.3fr); gap: 16px; margin-top: 16px; }
+.meteor-page .surface { border-color: #3e4651; background: #192330; }
+.meteor-head, .meteor-selection { padding: 18px 22px; background: #202c3a; border-bottom: 1px solid #374454; }
+.meteor-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.meteor-head h2, .meteor-selection h2 { font-size: 1.25rem; }
+.year-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+#meteor-year { width: auto; height: 34px; }
+#meteor-season { position: relative; margin: 8px; min-inline-size: 0; max-height: 332px; overflow-y: auto; scrollbar-color: #596679 transparent; }
+.season-row { position: relative; display: block; cursor: pointer; }
+.season-row input { position: absolute; opacity: 0; }
+.season-row span {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px; margin: 2px; min-height: 40px;
+  border: 1px solid transparent; border-left: 3px solid transparent; border-radius: 4px;
+}
+.season-row time { color: #b6c1cc; font-size: .85rem; }
+.season-row:hover span { background: #233242; }
+.season-row input:checked + span { background: #3b332f; color: var(--sand); border-left-color: var(--sand); }
+.season-row input:checked + span time { color: #ecd7ba; }
+.season-row input:focus-visible + span { outline: 2px solid var(--ice); outline-offset: -2px; }
+.meteor-detail { display: flex; flex-direction: column; }
+.meteor-selection h2 { font-size: 1.55rem; }
+#meteor-date, #meteor-status { color: #c1ccda; margin-top: 3px; font-size: .92rem; }
+#mission-section { padding: 17px 22px 4px; }
+.meteor-page h3 { margin: 0; font-size: .9rem; }
+#meteor-missions { padding: 0; margin: 8px 0 0; list-style: none; }
+#meteor-missions li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; border-bottom: 1px solid #303c49; font-size: .91rem; }
+#meteor-missions li:last-child { border-bottom: 0; }
+.mission-picks { display: inline-flex; align-items: center; gap: 3px; color: var(--sand); font-variant-numeric: tabular-nums; }
+.mission-picks img { width: 23px; height: 23px; object-fit: contain; }
+#meteor-activate { align-self: flex-start; margin: 14px 22px 20px; }
+.calendar-state { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: auto; background: #151f2b; padding: 14px 22px; border-top: 1px solid #35404b; }
+.meteor-secondary { border: 1px solid #576478; padding: 8px 12px; border-radius: 5px; background: #253344; color: var(--ink); font-weight: 600; white-space: nowrap; }
+.meteor-secondary:enabled:hover { border-color: var(--sand); }
+.meteor-secondary:disabled { opacity: .48; }
+#meteor-editor #feedback { margin: 12px 0; }
+@media (max-width: 700px) {
+  .meteor-columns { grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
+  #meteor-season { max-height: 152px; }
+  .meteor-head, .meteor-selection, .calendar-state { padding: 12px 16px; }
+  #mission-section { padding-inline: 16px; }
+  #meteor-activate { margin-inline: 16px; }
+  .meteor-hero::before { left: 12%; background-position: 54% center; mask-image: linear-gradient(90deg, transparent, #000b 45%, #000 75%); }
+  .calendar-state { flex-wrap: wrap; }
 }

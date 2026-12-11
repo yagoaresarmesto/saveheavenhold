@@ -77,6 +77,10 @@ The installed catalog determines available Raid seasons. The CLI and dashboard s
 
 Select a phase card to see cooperative or fortress practice. **Siege attack** selects Prep Round with no marked target, which allows entry across the castle map. **Castle 21 defense** selects one locally owned castle for defense practice. Choose the round and castle as needed. Every practice phase skips the basic course automatically. Apply the settings and reopen the game. **Disable Guild Wars** restores the parent Raid and DKA calendars. [Guild War presets, commands and prerequisites](guild-war.md#recommended-siege-practice-command)
 
+### Meteor Excavation
+
+Browse seasons by year and select one to see its original start date, daily missions and pickaxe rewards. Activating a season opens a seven-day window. Renewing it starts a fresh seven days. **Current calendar** shows which schedule is in effect and when a local selection expires. Use **Restore calendar** to return to the original schedule, then fully close and reopen the game after either change. The excavation scene comes from the installed game assets.
+
 ### Kama-ZONE
 
 Choose an event season and apply or renew its calendar, or enable **Old Kamazone** for the preserved permanent rotations. Restart the backend and reopen the game after changing editions. Enter through the game’s Events card. Each edition keeps its own practice run and benefits. The mode guide covers regular battles, floor advancement, shops, shelters, events and the limits on rewards. [Season and rotation guide](kamazone.md#web-panel)

@@ -6,7 +6,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,7 +60,21 @@ class GuildMeteorTests(unittest.TestCase):
             for i in (7, 8)
         ]
         rows = {
-            "guildmeteor": {"Seasons": [{"Id": i, "SeasonId": i + 100} for i in (7, 8)]},
+            "guildmeteor": {
+                "Seasons": [
+                    {"Id": 7, "SeasonId": 107},
+                    {"Id": 8, "SeasonId": 108, "MeteorMissions": [10]},
+                ],
+                "Missions": [
+                    {
+                        "Id": 10,
+                        "Type": "UseStamina",
+                        "Value": 50,
+                        "PickAxe": 1,
+                        "ResetType": "Daily",
+                    }
+                ],
+            },
             "seasondate": {"EventPeriod": periods},
             "__checksum__": "original",
         }
@@ -76,6 +90,16 @@ class GuildMeteorTests(unittest.TestCase):
         with patch.object(meteor_calendar, "datetime", wraps=datetime) as clock:
             clock.now.return_value = start
             meteor_calendar.apply(refs, {"season": 8, "revision": 0})
+            panel = meteor_calendar.state(refs)
+            self.assertEqual(panel["activeUntil"], (start + timedelta(days=7)).isoformat())
+            by_season = {s["id"]: s["missions"] for s in panel["seasons"]}
+            self.assertEqual(
+                by_season, {7: [], 8: [{"type": "UseStamina", "target": 50, "picks": 1}]}
+            )
+            clock.now.return_value = start + timedelta(days=7)
+            expired = meteor_calendar.state(refs)
+            self.assertIsNone(expired["active"])
+            self.assertIsNone(expired["activeUntil"])
         self.assertEqual(meteor.current_season(refs, start), 8)
         self.assertEqual(meteor.current_season(refs, self.now.replace(day=17)), 7)
         with self.assertRaises(meteor_calendar.MeteorChanged):

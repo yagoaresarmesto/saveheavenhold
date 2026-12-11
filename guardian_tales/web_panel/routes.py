@@ -38,6 +38,7 @@ from .expedition import world_map
 from .guild_war import adapter as guild_war
 from .kamazone import adapter as kamazone
 from .kamazone.season_art import SEASONS as KAMAZONE_SEASONS
+from .meteor import artwork as meteor_art
 from .orbital_lift import artwork as orbital_art
 from .orbital_lift import tower
 from .orbital_lift.adapter import OrbitalChanged, OrbitalEditor
@@ -168,6 +169,8 @@ for mode in MODES:
     for suffix, mime in (("css", CSS), ("js", JS)):
         FILES[f"/{mode.slug}.{suffix}"] = (mode.directory / f"panel.{suffix}", mime)
 MEDIA = {
+    "/meteor/excavation.webp": (meteor_art.landscape, "image/webp"),
+    "/meteor/pickaxe.png": (partial(UI.read, frame="ic_pickaxe"), "image/png"),
     **{
         f"/towers/hero/{ident}/{name}.png": (
             partial(hero_map.image, theme=theme, room=name),
