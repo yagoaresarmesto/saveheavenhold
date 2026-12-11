@@ -26,7 +26,7 @@ Use the **Play** and **Setup** controls in the header to switch views. The highl
 
 **Play on Windows.** Start a dedicated non-main MuMu Player 12 Android 12 instance and leave it at the Android home screen. Select it from the list. To install or update the game separately, choose **Install / update APKs**. If the profile has no retained APKs, select the matching European Google Play `.apks` archive or select the base APK and all its splits together. Choose **Play** to start the local services and open Guardian Tales on that instance. The game session needs the usual game ports free. The [MuMu bridge](mumu-client.md) temporarily configures the selected instance and restores it on stop.
 
-On startup and when you choose **Refresh MuMu**, the launcher looks for `mumu-cli.exe` or `MuMuManager.exe` in the `nx_main` and `shell` folders of standard MuMu installations under `%ProgramFiles%/Netease`. For a custom installation, use **Setup → Locate MuMu** to select either executable. The saved path takes priority.
+On startup and when you choose **Refresh MuMu**, the launcher looks for `nx_main/mumu-cli.exe` under both `%ProgramFiles%/Netease/MuMuPlayerGlobal-12.0` and `%ProgramFiles%/Netease/MuMuPlayer`, in that order. A working path saved through **Setup → Locate MuMu** takes priority.
 
 **If Play fails.** The launcher shows which step failed and an action beside the message. Start an offline instance in MuMu, then choose **Refresh MuMu**. For a service failure, **Open log** opens that service's log. Use **Restore MuMu** if an interrupted session needs recovery. If only the Android app failed to open, **Retry opening game** uses the running session.
 

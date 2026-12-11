@@ -68,21 +68,11 @@ def hidden_console():
     return {"startupinfo": info, "creationflags": subprocess.CREATE_NEW_CONSOLE}
 
 
-MUMU_CLI_NAMES = ("mumu-cli.exe", "MuMuManager.exe")
-
-
 def find_mumu_cli(preferred=None):
     root = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Netease"
     candidates = [Path(preferred)] if preferred else []
-    for folder in (
-        "MuMuPlayerGlobal-12.0",
-        "MuMuPlayer",
-        "MuMuPlayer-12.0",
-        "MuMu Player 12",
-        "MuMu",
-    ):
-        for subdir in ("nx_main", "shell"):
-            candidates.extend(root / folder / subdir / name for name in MUMU_CLI_NAMES)
+    for folder in ("MuMuPlayerGlobal-12.0", "MuMuPlayer"):
+        candidates.append(root / folder / "nx_main" / "mumu-cli.exe")
     return next((path for path in candidates if path.is_file()), candidates[0])
 
 

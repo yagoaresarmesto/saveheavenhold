@@ -308,19 +308,6 @@ class MuMuDiscoveryTests(unittest.TestCase):
             custom.touch()
             self.assertEqual(sessions.find_mumu_cli(str(custom)), custom)
 
-    def test_manager_only_installations(self):
-        with (
-            tempfile.TemporaryDirectory() as temp,
-            patch.dict(sessions.os.environ, {"ProgramFiles": temp}),
-        ):
-            for folder in ("MuMuPlayerGlobal-12.0/nx_main", "MuMu Player 12/shell"):
-                with self.subTest(folder=folder):
-                    manager = Path(temp) / "Netease" / folder / "MuMuManager.exe"
-                    manager.parent.mkdir(parents=True)
-                    manager.touch()
-                    self.assertEqual(sessions.find_mumu_cli(), manager)
-                    manager.unlink()
-
 
 class LauncherUpdateTests(unittest.TestCase):
     def setUp(self):
