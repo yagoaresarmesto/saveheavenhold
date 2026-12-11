@@ -48,7 +48,16 @@
 }
 .tower-summary { margin-top: 6px; color: #d7dbe1; font-variant-numeric: tabular-nums; }
 .tower-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 32%); gap: 16px; margin-block: 16px; align-items: start; }
-.tower-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+#scope { display: flex; gap: 4px; background: #101c2c; padding: 4px; border-radius: 7px; margin-bottom: 12px; }
+#scope legend { font-size: .9rem; font-weight: 650; margin-bottom: 6px; padding: 0; }
+#scope label { flex: 1; position: relative; cursor: pointer; }
+#scope input { position: absolute; opacity: 0; }
+#scope span { display: block; border: 1px solid transparent; border-radius: 4px; padding: 6px 2px; text-align: center; color: var(--muted); font-weight: 650; }
+#scope input:checked + span { background: #2b4056; border-color: #6986a0; color: #fff; }
+#scope input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 1px; }
+#rewards[hidden] { display: none; }
+#level-hint { margin: 6px 0 0; color: var(--muted); font-size: .81rem; }
+.tower-actions { display: grid; gap: 7px; }
 .towers-page button { border: 1px solid #51637a; background: #243447; color: var(--ink); border-radius: 6px; padding: 8px 12px; font-weight: 650; }
 .towers-page button:enabled:hover { border-color: var(--gold); }
 #jump { width: auto; margin-left: auto; height: 34px; }
@@ -108,7 +117,7 @@
 .tower-stats dd { font-size: 1.45rem; font-weight: 700; margin: 3px 0 0; }
 #bounds { float: right; }
 .tower-actions { margin-top: 12px; }
-.tower-actions #apply { color: #292217; background: #ffd277; border-color: #e8ba5b; }
+.tower-actions #apply:enabled { color: #292217; background: #ffd277; border-color: #e8ba5b; }
 .tower-actions button:disabled { opacity: .48; }
 .tower-help { margin-top: 14px; line-height: 1.4; }
 @media (max-width: 700px) {

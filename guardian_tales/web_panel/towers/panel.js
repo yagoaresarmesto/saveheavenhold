@@ -13,6 +13,7 @@ function art(row) {
 
 function choose(row) {
   if (!row || busy) return;
+  $("scope-floor").checked = true;
   selected = row;
   feedback("");
   render();
@@ -95,30 +96,50 @@ function renderMap() {
 
 function checkLevel() {
   const field = $("level");
-  $("apply").disabled = busy || !field.validity.valid || field.valueAsNumber === selected.level;
-  $("apply-all").disabled = busy || !field.validity.valid ||
-    data.floors.every(row => row.level === field.valueAsNumber);
-  $("restore").disabled = busy || !selected.custom;
-  $("restore-all").disabled = busy || !data.floors.some(row => row.custom);
+  const all = $("scope-all").checked;
+  const target = all ? "all " + data.floors.length + " floors" : "floor " + selected.floor;
+  const value = field.valueAsNumber;
+  const valid = field.validity.valid;
+  const same = all ? data.floors.every(row => row.level === value) : selected.level === value;
+  $("apply").disabled = busy || !valid || same;
+  $("apply").textContent = valid ? "Set " + target + " to Lv. " + value : "Set enemy level";
+  $("restore").disabled = busy || !(all ? data.floors.some(row => row.custom) : selected.custom);
+  $("restore").textContent = all ? "Restore each floor’s original level" :
+    "Restore floor " + selected.floor + " to Lv. " + selected.original;
+  const hint = !valid ? "Enter a whole number from 1 to " + data.maxLevel + "." :
+    same ? (all ? "All floors are" : "This floor is") + " already at this level." : "";
+  $("level-hint").textContent = hint;
+  $("level-hint").hidden = !hint;
+}
+
+function levelRange(rows, key) {
+  const values = rows.map(row => row[key]);
+  const low = Math.min(...values), high = Math.max(...values);
+  return low === high ? String(low) : low + "–" + high;
 }
 
 function render() {
   renderMap();
+  const all = $("scope-all").checked;
+  const rows = all ? data.floors : [selected];
   const count = data.floors.filter(row => row.custom).length;
   $("summary").textContent = data.floors.length + " floors · " + count + " customized";
-  $("kind").textContent = types[selected.kind] || "Stage";
-  $("selected-floor").textContent = "Floor " + selected.floor;
-  setArtwork($("marker"), art(selected));
+  $("scope-floor-label").textContent = "Floor " + selected.floor;
+  $("scope-all-label").textContent = "All " + data.floors.length + " floors";
+  $("kind").textContent = all ? $("tower").selectedOptions[0].textContent : types[selected.kind] || "Stage";
+  $("selected-floor").textContent = all ? "All " + data.floors.length + " floors" : "Floor " + selected.floor;
+  setArtwork($("marker"), all ? null : art(selected));
+  $("rewards").hidden = all;
   $("rewards").replaceChildren(...(selected.rewards || []).map(drop => {
     const item = document.createElement("li");
     item.append(rewardIcon(drop), drop.name + " ×" + drop.amount.toLocaleString("en-US"));
     return item;
   }));
-  $("original").textContent = selected.original;
-  $("current").textContent = selected.level;
+  $("original").textContent = levelRange(rows, "original");
+  $("current").textContent = levelRange(rows, "level");
   $("bounds").textContent = "1–" + data.maxLevel;
   $("level").max = data.maxLevel;
-  $("level").value = selected.level;
+  $("level").value = rows.every(row => row.level === selected.level) ? selected.level : "";
   $("controls").disabled = busy;
   checkLevel();
 }
@@ -155,8 +176,9 @@ async function save(change) {
   if (busy || !selected) return;
   busy = true;
   $("tower").disabled = true;
-  const body = {stage: selected.id, revision: data.revision, ...change};
-  render();
+  const body = {stage: $("scope-all").checked ? "all" : selected.id, revision: data.revision, ...change};
+  $("controls").disabled = true;
+  renderMap();
   try {
     const response = await fetch("/api" + towerPath(), {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
@@ -166,7 +188,7 @@ async function save(change) {
       await refresh(result.error || "Could not save this floor.", true);
       return;
     }
-    const scope = change.stage === "all" ? "All floors" : "Floor " + selected.floor;
+    const scope = body.stage === "all" ? "All " + data.floors.length + " floors in " + $("tower").selectedOptions[0].textContent : "Floor " + selected.floor;
     const message = change.restore ? scope + " restored." : scope + " set to level " + change.level + ".";
     await refresh(message + " Reopen Guardian Tales to load the changes.");
   } catch (error) {
@@ -178,10 +200,13 @@ $("editor").onsubmit = event => {
   event.preventDefault();
   if (!$("apply").disabled) save({level: $("level").valueAsNumber});
 };
-$("apply-all").onclick = () => save({stage: "all", level: $("level").valueAsNumber});
 $("restore").onclick = () => save({restore: true});
-$("restore-all").onclick = () => save({stage: "all", restore: true});
+$("scope").onchange = () => {
+  feedback("");
+  render();
+};
 $("tower").onchange = () => {
+  $("scope-floor").checked = true;
   selected = null;
   data = null;
   $("tower-layout").hidden = true;

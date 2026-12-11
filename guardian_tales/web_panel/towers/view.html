@@ -37,16 +37,20 @@
       <header class="panel-heading"><span class="section-icon sliders" aria-hidden="true"></span><h2 id="settings-title">Enemy level</h2></header>
       <form id="editor">
         <fieldset id="controls" disabled>
+          <fieldset id="scope" class="tower-scope">
+            <legend>Edit levels for</legend>
+            <label><input type="radio" name="scope" id="scope-floor" checked><span id="scope-floor-label">Selected floor</span></label>
+            <label><input type="radio" name="scope" id="scope-all"><span id="scope-all-label">All floors</span></label>
+          </fieldset>
           <div class="floor-preview"><img id="marker" alt="" hidden><div><span id="kind"></span><strong id="selected-floor">Select a floor</strong></div></div>
           <ul id="rewards" aria-label="Floor rewards"></ul>
-          <dl class="tower-stats"><div><dt>Original</dt><dd id="original">—</dd></div><div><dt>Configured</dt><dd id="current">—</dd></div></dl>
+          <dl class="tower-stats"><div><dt>Original level</dt><dd id="original">—</dd></div><div><dt>Current level</dt><dd id="current">—</dd></div></dl>
           <label class="label" for="level">New enemy level <small id="bounds"></small></label>
-          <input type="number" id="level" min="1" step="1" required>
+          <input type="number" id="level" min="1" step="1" required aria-describedby="bounds level-hint">
+          <p id="level-hint" role="status" hidden></p>
           <div class="tower-actions">
-            <button type="submit" id="apply" class="primary-action">Apply to floor</button>
-            <button type="button" id="apply-all">Apply to all floors</button>
-            <button type="button" id="restore">Restore original</button>
-            <button type="button" id="restore-all">Restore all original levels</button>
+            <button type="submit" id="apply" class="primary-action">Set level</button>
+            <button type="button" id="restore">Restore original level</button>
           </div>
         </fieldset>
         <p class="tower-help">Close Guardian Tales before editing. Reopen the game to load your changes.</p>
