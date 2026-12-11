@@ -2,6 +2,7 @@
 """Orbital loading trials validate captured state without changing the account."""
 
 import copy
+import hashlib
 import json
 import os
 import sqlite3
@@ -10,7 +11,14 @@ import unittest
 from pathlib import Path
 
 from guardian_tales.accounts.snapshots import CLIENT, import_snapshot
-from guardian_tales.modes.orbital.orbital import ORBITAL_ENTRY_ROUTE, ORBITAL_EXIT_ROUTE
+from guardian_tales.content.reference import ReferenceData
+from guardian_tales.modes.guild.raid_static import compress, digest
+from guardian_tales.modes.orbital.orbital import (
+    ORBITAL_ENTRY_ROUTE,
+    ORBITAL_EXIT_ROUTE,
+    load_entry_floors,
+    require_no_reward_policy,
+)
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import Packet, PacketError, encode_packet
@@ -72,6 +80,52 @@ class OrbitalTests(unittest.TestCase):
             self.assertEqual(self.call({"floor": floor, "presetId": 9}), {})
         self.assertEqual(list(self.db.iterdump()), before)
         self.assertEqual(self.source.read_bytes(), source)
+
+    def install_binary_pack(self, floors, *, version="3.58.0", declared=None):
+        rows = json.dumps([{"Floor": floor} for floor in floors])
+        body = compress(f"infinitytowerfloors\n{rows}\n1\n{digest(rows.encode())}\n".encode())
+        (self.references / "static_data_get.bin").write_bytes(body)
+        record = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+        manifest = {"client": {"version": version}, "references": {"static_data_get.bin": record}}
+        if declared:
+            manifest["references"][declared] = {}
+        (self.root / "content-manifest.json").write_text(json.dumps(manifest))
+        self.store.references = ReferenceData(self.references)
+
+    def test_binary_pack_entry_exit_and_progress_without_external_catalogs(self):
+        self.catalog.unlink()
+        self.install_binary_pack([1, 2, 3, 5])
+        before = self.store.account.profile()
+        self.assertEqual(self.call({"floor": 3, "presetId": 9}), {})
+        self.assert_rejected_without_writes({"floor": 5, "presetId": 9})
+        result = {"floor": 3, "isCleared": False, "damages": []}
+        self.assertEqual(self.call(result, ORBITAL_EXIT_ROUTE), {})
+        self.assertEqual(self.store.account.profile(), before)
+        win = self.call(dict(result, isCleared=True), ORBITAL_EXIT_ROUTE)
+        self.assertEqual(win["TowerInfinity"]["Floor"], 3)
+        self.assertEqual(self.store.account.profile()["User"], before["User"])
+        self.assert_rejected_without_writes({"floor": 4, "presetId": 9})
+        self.assertEqual(load_entry_floors(self.store.references), {1, 2, 3, 5})
+        self.assertEqual({p.name for p in self.references.iterdir()}, {"static_data_get.bin"})
+
+    def test_binary_fallback_requires_intact_source_and_respects_explicit_catalogs(self):
+        self.catalog.unlink()
+        self.install_binary_pack([1, 1])
+        self.assert_rejected_without_writes({"floor": 1, "presetId": 9})
+        self.install_binary_pack([1], version="3.57.0")
+        self.assert_rejected_without_writes({"floor": 1, "presetId": 9})
+        self.install_binary_pack([1], declared=self.catalog.name)
+        self.assert_rejected_without_writes({"floor": 1, "presetId": 9})
+        self.install_binary_pack([1], declared="orbital_completion_catalog.json")
+        with self.assertRaises(ValueError):
+            require_no_reward_policy(self.store.references)
+        self.assertEqual(self.call({"floor": 1, "presetId": 9}), {})
+        self.catalog.write_text(json.dumps({"client": self.store.references.client, "floors": [2]}))
+        self.assert_rejected_without_writes({"floor": 1, "presetId": 9})
+        self.assertEqual(self.call({"floor": 2, "presetId": 9}), {})
+        self.catalog.unlink()
+        (self.references / "static_data_get.bin").write_bytes(b"damaged")
+        self.assert_rejected_without_writes({"floor": 1, "presetId": 9})
 
     def test_authentication_and_request_validation_precede_authorization(self):
         self.session = BootstrapSession(self.store)

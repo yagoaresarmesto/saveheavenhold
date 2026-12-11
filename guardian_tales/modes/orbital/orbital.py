@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guarded Orbital deployment, entry/exit and progress-only victories."""
 
+import hashlib
 import json
+from functools import lru_cache
 
+from guardian_tales.content.versions import manifest_version
+from guardian_tales.modes.guild.raid_static import source_tables
+from guardian_tales.runtime.packet_reader import MAX_PACKET
 from guardian_tales.teams.presets import MAX_REVISION, integer, owned_party_preset
 
 ORBITAL_ENTRY_ROUTE = "/tower-infinity/start-stage"
@@ -90,8 +95,56 @@ def save_formation(store, body, operation_id):
     return {"UserProgress": progress}
 
 
+def validated_floors(ids):
+    if (
+        not isinstance(ids, list)
+        or not 1 <= len(ids) <= 10000
+        or any(not integer(floor, 1) for floor in ids)
+        or len(ids) != len(set(ids))
+    ):
+        raise ValueError("Invalid Orbital entry floor catalog")
+    return frozenset(ids)
+
+
+@lru_cache(maxsize=2)
+def installed_floor_data(manifest_path, source, manifest_mtime, source_mtime):
+    # The modification times invalidate the derived list when a pack is replaced.
+    manifest = json.loads(manifest_path.read_bytes())
+    if manifest_version(manifest) != "3.58.0":
+        raise ValueError("This pack requires explicit Orbital catalogs")
+    declared = manifest.get("references")
+    record = declared.get(source.name) if isinstance(declared, dict) else None
+    if not isinstance(record, dict) or not 5 <= source.stat().st_size <= MAX_PACKET:
+        raise ValueError("Missing or invalid Orbital static table reference")
+    body = source.read_bytes()
+    if record.get("sha256") != hashlib.sha256(body).hexdigest() or record.get("bytes") != len(body):
+        raise ValueError("Orbital static tables do not match the installed manifest")
+    table = source_tables(body).get("infinitytowerfloors")
+    rows = json.loads(table[1]) if table else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Missing or invalid infinitytowerfloors table")
+    return validated_floors([row.get("Floor") for row in rows]), frozenset(declared)
+
+
+def derived_floors(references, missing):
+    manifest = references.directory.parent / "content-manifest.json"
+    source = references.directory / "static_data_get.bin"
+    if not manifest.is_file() or not source.is_file():
+        raise ValueError(f"Missing Orbital catalog: {missing}")
+    floors, declared = installed_floor_data(
+        manifest, source, manifest.stat().st_mtime_ns, source.stat().st_mtime_ns
+    )
+    if missing in declared:
+        raise ValueError(f"Orbital catalog missing from the installed pack: {missing}")
+    return floors
+
+
 def require_no_reward_policy(references):
     path = references.directory / "orbital_completion_catalog.json"
+    if not path.exists():
+        # Binary-only 3.58 installations use progress-only victories.
+        derived_floors(references, path.name)
+        return
     if not path.is_file() or path.stat().st_size > 4096:
         raise ValueError("Orbital victories require an explicit no-reward completion policy")
     value = references.json(path.name)
@@ -106,6 +159,8 @@ def require_no_reward_policy(references):
 
 def load_entry_floors(references):
     path = references.directory / "orbital_entry_catalog.json"
+    if not path.exists():
+        return derived_floors(references, path.name)
     if not path.is_file() or path.stat().st_size > 128 * 1024:
         raise ValueError("Orbital entry requires a matching external floor catalog")
     value = references.json(path.name)
@@ -113,13 +168,9 @@ def load_entry_floors(references):
         not isinstance(value, dict)
         or set(value) != {"client", "floors"}
         or value["client"] != references.client
-        or not isinstance(value["floors"], list)
-        or not 1 <= len(value["floors"]) <= 10000
-        or any(not integer(floor, 1) for floor in value["floors"])
-        or len(value["floors"]) != len(set(value["floors"]))
     ):
         raise ValueError("Invalid Orbital entry floor catalog")
-    return set(value["floors"])
+    return validated_floors(value["floors"])
 
 
 def profile_for_floor(store, floor):

@@ -891,6 +891,13 @@ extracted 1,501 IDs from its already imported static data. This additional catal
 is not included in the previously published 19-reference-file content pack.
 Only synthetic subsets belong in tests; keep the prepared catalog external.
 
+On 3.58.0 launcher installations, the backend derives the floor list in memory
+from the installed `infinitytowerfloors` table when the pack omits the entry
+catalog. It verifies the size and SHA-256 of `static_data_get.bin` against the
+content manifest first. The web panel and game share this list. An existing
+catalog takes precedence. A missing file declared in the manifest is an
+incomplete installation. The same rules apply on Windows and macOS.
+
 This catalog enables a guarded phase-loading trial with preserved imported
 party presets. The local eligibility policy permits configured floors through
 the absolute saved floor plus one. The selected preset must contain one to four
@@ -907,8 +914,10 @@ With `isCleared: false`, it returns `{}` and changes no saved table, profile,
 floor, revision or resource. No attempt/damage record is reconstructed. The native
 callback can exit while skipping absent `AddedItems`/`TowerInfinity` payloads.
 
-Victories additionally require `orbital_completion_catalog.json`, limited to
-4 KiB with exactly the matching `client` and Boolean `no_rewards: true`. The
+For a verified 3.58.0 pack that omits the completion catalog, victories use the
+local progress-only policy. Other installations require
+`orbital_completion_catalog.json`, limited to 4 KiB with exactly the matching
+`client` and Boolean `no_rewards: true`. The
 explicit local policy accepts the authenticated client's clear report; it does
 not validate the battle simulation. A clear higher than the absolute saved floor
 stores that new highest floor positively and increments only `UserProgress.Cas`.
