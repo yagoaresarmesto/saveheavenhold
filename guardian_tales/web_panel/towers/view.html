@@ -5,15 +5,20 @@
       <h1 id="page-title">Towers</h1>
       <p id="summary" class="tower-summary" role="status">Loading floors…</p>
     </div>
-    <div class="tower-scene"><img id="hall" alt="" hidden></div>
   </section>
   <div class="tower-layout">
     <section class="surface" aria-labelledby="floors-title">
-      <header class="panel-heading"><span class="section-icon stack" aria-hidden="true"></span><h2 id="floors-title">Floor directory</h2></header>
-      <div class="directory-body">
-        <div id="ranges" class="ranges" role="group" aria-label="Floor ranges"></div>
-        <div id="floors" class="floor-grid" role="group" aria-label="Floors"></div>
+      <header class="panel-heading"><span class="section-icon stack" aria-hidden="true"></span><h2 id="floors-title">Tower map</h2>
+        <label class="sr" for="jump">Jump to floor</label><select id="jump" disabled></select>
+      </header>
+      <div id="board" tabindex="0" role="region" aria-label="Tower map. Use the arrow keys to explore floors.">
+        <div id="rooms"></div>
       </div>
+      <nav class="map-nav" aria-label="Map navigation">
+        <button id="previous" type="button" disabled>← Previous</button>
+        <span id="position" aria-live="polite"></span>
+        <button id="next" type="button" disabled>Next →</button>
+      </nav>
     </section>
     <section class="surface" aria-labelledby="settings-title">
       <header class="panel-heading"><span class="section-icon sliders" aria-hidden="true"></span><h2 id="settings-title">Enemy level</h2></header>

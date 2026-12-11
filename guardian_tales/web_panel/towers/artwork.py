@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compose the normal Tower's board and markers from its installed native sprites."""
+"""Render the Normal Tower's isometric rooms from the installed type_a prefabs."""
 
 from functools import lru_cache
 from io import BytesIO
@@ -12,52 +12,146 @@ MARKERS = {
     "boss": "type_boss",
     "battle": "type_battle",
     "puzzle": "type_puzzle",
-    "run": "gate00",
+    "run": "type_puzzle",
     "battlepuzzle": "type_puzzle",
     "stage": "type_base",
 }
-IMAGES = ("hall", *MARKERS)
+ROOMS = {"room_battle", "room_boss", "room_puzzle", "room_start", "room_end"}
+IMAGES = (*sorted(ROOMS), "table", *MARKERS)
 _lock = Lock()
 
 
-@lru_cache(maxsize=2)
-def _sprites(path, stamp):
+@lru_cache(maxsize=1)
+def _pieces(path, stamp):
+    """Project the bronze game-piece meshes onto the front of each room."""
+    import math
+
     import UnityPy
+    from PIL import Image, ImageDraw
+    from UnityPy.helpers.MeshHelper import MeshHandler
 
-    names = set(MARKERS.values()) | {"floor00", "floor01", "floor02", "piller01", "chest"}
-    return {
-        obj.peek_name(): obj.read().image.convert("RGBA")
-        for obj in UnityPy.load(str(path)).objects
-        if obj.type.name == "Sprite" and obj.peek_name() in names
-    }
+    meshes = {}
+    for obj in UnityPy.load(path.read_bytes()).objects:
+        if obj.type.name == "Mesh" and obj.peek_name() in {
+            "piece_target",
+            "piece_boss",
+            "piece_battle",
+            "piece_puzzle",
+        }:
+            mesh = MeshHandler(obj.read())
+            mesh.process()
+            meshes[obj.peek_name()] = (mesh.m_Vertices, mesh.get_triangles()[0])
 
-
-def _hall(sprites):
-    from PIL import Image
-
-    canvas = Image.new("RGBA", (244, 205))
-    props = {
-        (0, 0): "gate00",
-        (0, 3): "piller01",
-        (4, 0): "piller01",
-        (5, 1): "type_boss",
-        (1, 4): "type_battle",
-        (4, 5): "chest",
-    }
-    cells = sorted(((c, r) for c in range(7) for r in range(6)), key=sum)
-    for layer in ("tiles", "props"):
-        for col, row in cells:
-            if layer == "tiles":
-                name = ("floor00", "floor01", "floor02")[(col + row * 2) % 3]
-            else:
-                name = props.get((col, row))
-                if not name:
+    result = {}
+    for kind in ("battle", "puzzle", "boss"):
+        faces = []
+        for name, lift in (("piece_target", 0), ("piece_" + kind, 0.54)):
+            verts, triangles = meshes[name]
+            # Tip the miniature onto its side as on the in-game tabletop.
+            points = [(y + lift, 1.15 - x, z) for x, y, z in verts]
+            projected = [
+                (round(2 * (24 + (x + z) * 16)), round(2 * (46 + (x - z) * 8 - y * 19.57)))
+                for x, y, z in points
+            ]
+            for a, b, c in triangles:
+                u, v, w = points[a], points[b], points[c]
+                ax, ay, az = (v[i] - u[i] for i in range(3))
+                bx, by, bz = (w[i] - u[i] for i in range(3))
+                nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+                length = math.sqrt(nx * nx + ny * ny + nz * nz)
+                if not length:
                     continue
-            sprite = sprites[name]
-            x = 113 + (col - row) * 16
-            y = 93 + (col + row) * 8 + (10 if layer == "tiles" else 0)
-            canvas.alpha_composite(sprite, (x - sprite.width // 2, y - sprite.height))
-    return canvas.crop(canvas.getbbox())
+                # Orient the visible face toward the camera before lighting.
+                sign = 1 if nx + 0.82 * ny - nz > 0 else -1
+                light = max(0, sign * (-0.36 * nx + 0.83 * ny - 0.43 * nz) / length)
+                shade = 0.42 + 0.58 * light
+                color = (156, 99, 50) if not lift else (135, 80, 51)
+                depth = sum(x + 0.82 * y - z for x, y, z in (u, v, w))
+                faces.append(
+                    (
+                        depth,
+                        [projected[a], projected[b], projected[c]],
+                        tuple(round(val * shade) for val in color),
+                    )
+                )
+        icon = Image.new("RGBA", (224, 180))
+        draw = ImageDraw.Draw(icon)
+        draw.ellipse((26, 83, 153 if kind == "boss" else 115, 116), fill=(40, 26, 31, 72))
+        for _, poly, color in sorted(faces, key=lambda face: face[0]):
+            draw.polygon(poly, fill=color)
+        result["room_" + kind] = icon.resize((112, 90), Image.Resampling.LANCZOS)
+    return result
+
+
+@lru_cache(maxsize=2)
+def _board(path, stamp):
+    import UnityPy
+    from PIL import Image, ImageDraw
+
+    objects = list(UnityPy.load(path.read_bytes()).objects)
+    sprites = {}
+    textures = {}
+    transforms = {}
+    parents = {}
+    games = {}
+    for obj in objects:
+        if obj.type.name == "Sprite":
+            sprite = obj.read()
+            sprites[obj.path_id] = (sprite.m_Name, sprite.image.convert("RGBA"), sprite.m_Pivot)
+        elif obj.type.name == "Texture2D" and obj.peek_name() == "table":
+            textures["table"] = obj.read().image.convert("RGB")
+        elif obj.type.name == "Transform":
+            transform = obj.read()
+            transforms[transform.m_GameObject.path_id] = transform
+            parents[obj.path_id] = transform
+        elif obj.type.name == "GameObject":
+            games[obj.path_id] = obj.read()
+
+    parts = {room: [] for room in ROOMS}
+    # The camera looks along the board at 45 degrees with 30 degrees of pitch.
+    # Room roots include editor placements; each section is drawn in local space.
+    for obj in objects:
+        if obj.type.name != "SpriteRenderer":
+            continue
+        renderer = obj.read()
+        if not renderer.m_Enabled or renderer.m_Sprite.path_id not in sprites:
+            continue
+        node = transforms.get(renderer.m_GameObject.path_id)
+        x = y = z = 0.0
+        while node and games[node.m_GameObject.path_id].m_IsActive:
+            if not node.m_Father.path_id:
+                room = games[node.m_GameObject.path_id].m_Name
+                if room in parts:
+                    name, pixels, pivot = sprites[renderer.m_Sprite.path_id]
+                    u, v = 208 + 16 * (x + z), 158 + 8 * (x - z)
+                    left = round(u - pixels.width * pivot.x)
+                    top = round(v - 19.57 * y - pixels.height * (1 - pivot.y))
+                    depth = (not name.startswith("floor"), round(v, 1), renderer.m_SortingOrder, y)
+                    parts[room].append((depth, pixels, left, top))
+                break
+            pos = node.m_LocalPosition
+            x, y, z = x + pos.x, y + pos.y, z + pos.z
+            node = parents.get(node.m_Father.path_id)
+
+    for name, pixels, _ in sprites.values():
+        textures[name] = pixels
+    for room, pieces in parts.items():
+        if not pieces:
+            raise ValueError(f"Missing Tower room artwork: {room}")
+        canvas = Image.new("RGBA", (432, 304))
+        # A pale board edge supports the transparent floor tiles in the game.
+        tile_boxes = [(left, top) for depth, _, left, top in pieces if not depth[0]]
+        draw = ImageDraw.Draw(canvas)
+        for offset, fill in ((9, "#856e50"), (0, "#dacbab")):
+            for left, top in tile_boxes:
+                cx, cy = left + 16, top + 10 + offset
+                draw.polygon(
+                    [(cx - 27, cy), (cx, cy - 14), (cx + 27, cy), (cx, cy + 14)], fill=fill
+                )
+        for _, pixels, left, top in sorted(pieces, key=lambda piece: piece[0]):
+            canvas.alpha_composite(pixels, (left, top))
+        textures[room] = canvas
+    return textures
 
 
 def image(references, *, name):
@@ -69,12 +163,22 @@ def image(references, *, name):
     stat = path.stat()
     stamp = (stat.st_mtime_ns, stat.st_size)
 
+    base = path.with_name("base")
+    base_stat = (
+        base.stat()
+        if base.is_file() and name in ("room_battle", "room_boss", "room_puzzle")
+        else None
+    )
+    mesh_stamp = (base_stat.st_mtime_ns, base_stat.st_size) if base_stat else None
+
     def render():
         with _lock:
-            sprites = _sprites(path, stamp)
-        pixels = _hall(sprites) if name == "hall" else sprites[MARKERS[name]]
+            pixels = _board(path, stamp)[MARKERS.get(name, name)]
+            if mesh_stamp:
+                pixels = pixels.copy()
+                pixels.alpha_composite(_pieces(base, mesh_stamp)[name], (181, 117))
         output = BytesIO()
         pixels.save(output, format="PNG")
         return output.getvalue()
 
-    return cached_art(path, ("normal-tower-v1", name), stamp, render)
+    return cached_art(path, ("normal-tower-board-v4", name), (stamp, mesh_stamp), render)

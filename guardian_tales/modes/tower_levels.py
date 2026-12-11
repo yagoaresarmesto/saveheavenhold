@@ -67,7 +67,16 @@ def _floors(stages):
             raise ValueError("Invalid original Tower floor level")
         tile = (region(row.get("Tilemap")) or "").split("_")
         kind = tile[1] if len(tile) >= 3 and tile[0] == "tower" else "stage"
-        result[ident] = dict(id=ident, floor=floor, original=original + 1, kind=kind)
+        rewards = region(row.get("Rewards"))
+        first = rewards[0] if isinstance(rewards, list) and rewards else None
+        amount = first.get("Amount") if isinstance(first, dict) else None
+        result[ident] = dict(
+            id=ident,
+            floor=floor,
+            original=original + 1,
+            kind=kind,
+            rewardAmount=amount if integer(amount, minimum=1) else None,
+        )
     if not result:
         raise ValueError("Normal Tower floors are missing from the installed catalog")
     return result

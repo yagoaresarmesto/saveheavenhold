@@ -5,23 +5,76 @@ const types = {boss: "Boss", puzzle: "Puzzle", battle: "Battle", run: "Run", bat
 let data, selected;
 let busy = false;
 
-function group(row) { return Math.floor((row.floor - 1) / 10); }
 function art(row) { return "/towers/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png"; }
 
-function button(text, pressed, action) {
-  const node = document.createElement("button");
-  node.type = "button";
-  node.textContent = text;
-  node.setAttribute("aria-pressed", String(pressed));
-  node.disabled = busy;
-  node.onclick = action;
-  return node;
-}
-
 function choose(row) {
+  if (!row || busy) return;
   selected = row;
   feedback("");
   render();
+}
+
+function step(offset) {
+  if (selected) choose(data.floors[data.floors.indexOf(selected) + offset]);
+}
+
+function roomImage(kind) {
+  if (kind === "boss" || kind === "start" || kind === "end") return kind;
+  return ["puzzle", "run", "battlepuzzle"].includes(kind) ? "puzzle" : "battle";
+}
+
+function roomNode(index, center) {
+  const row = data.floors[index];
+  const kind = row?.kind || (index < 0 ? "start" : "end");
+  const section = document.createElement("div");
+  section.className = "room";
+  section.style.setProperty("--offset", index - center);
+  section.style.zIndex = 5 - (index - center);
+  const scene = document.createElement("img");
+  scene.alt = "";
+  scene.draggable = false;
+  setArtwork(scene, "/towers/room_" + roomImage(kind) + ".png");
+  section.append(scene);
+  if (!row) return section;
+  const target = document.createElement("button");
+  target.type = "button";
+  target.className = "room-target";
+  target.setAttribute("aria-label", "Floor " + row.floor + ", " + (types[row.kind] || "Stage") +
+    ", level " + row.level + (row.custom ? ", customized" : ""));
+  target.setAttribute("aria-pressed", index === center);
+  target.tabIndex = index === center ? 0 : -1;
+  target.disabled = busy;
+  target.onclick = () => {
+    choose(row);
+    $("board").focus({preventScroll: true});
+  };
+  const plaque = document.createElement("b");
+  plaque.className = "number-plaque";
+  plaque.textContent = row.floor;
+  target.append(plaque);
+  if (row.rewardAmount) {
+    const reward = document.createElement("span");
+    reward.className = "reward";
+    reward.textContent = "×" + row.rewardAmount.toLocaleString("en-US");
+    reward.title = "Floor reward quantity";
+    target.append(reward);
+  }
+  section.append(target);
+  return section;
+}
+
+function renderMap() {
+  const center = data.floors.indexOf(selected);
+  const sections = [];
+  for (let i = Math.max(-1, center - 2); i <= Math.min(data.floors.length, center + 2); i++) {
+    sections.push(roomNode(i, center));
+  }
+  $("rooms").replaceChildren(...sections);
+  $("jump").value = String(selected.id);
+  $("jump").disabled = busy;
+  $("previous").disabled = busy || center === 0;
+  $("next").disabled = busy || center === data.floors.length - 1;
+  $("position").textContent = "Floor " + selected.floor + " of " + data.floors.at(-1).floor;
 }
 
 function checkLevel() {
@@ -31,37 +84,7 @@ function checkLevel() {
 }
 
 function render() {
-  const index = group(selected);
-  const groups = new Map();
-  for (const row of data.floors) {
-    const key = group(row);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  }
-  $("ranges").replaceChildren(...Array.from(groups, ([key, rows]) =>
-    button(rows[0].floor + "–" + rows.at(-1).floor, key === index, () => {
-      choose(rows[0]);
-      $("ranges").querySelector('[aria-pressed="true"]').focus();
-    })));
-  $("floors").replaceChildren(...groups.get(index).map(row => {
-    const card = button("", selected.id === row.id, () => {
-      choose(row);
-      $("floors").querySelector('[aria-pressed="true"]').focus();
-    });
-    card.className = "floor" + (row.custom ? " custom" : "");
-    const icon = document.createElement("img");
-    icon.className = "floor-icon";
-    icon.alt = "";
-    setArtwork(icon, art(row));
-    const label = document.createElement("strong");
-    label.textContent = "Floor " + row.floor;
-    const level = document.createElement("small");
-    level.textContent = (row.custom ? "◆ " : "") + "Lv. " + row.level;
-    card.setAttribute("aria-label", label.textContent + ", " + (types[row.kind] || "Stage") +
-      ", level " + row.level + (row.custom ? ", customized" : ""));
-    card.append(icon, label, level);
-    return card;
-  }));
+  renderMap();
   const count = data.floors.filter(row => row.custom).length;
   $("summary").textContent = data.floors.length + " floors · " + count + " customized";
   $("kind").textContent = types[selected.kind] || "Stage";
@@ -83,6 +106,8 @@ async function refresh(message = "", warning = false) {
     const latest = await response.json();
     if (!response.ok) throw new Error(latest.error || "Could not load floors.");
     data = latest;
+    $("jump").replaceChildren(...data.floors.map(row => new Option(
+      "Floor " + row.floor + (row.custom ? " · Lv. " + row.level : ""), row.id)));
     selected = data.floors.find(row => row.id === selected?.id) ||
       data.floors.find(row => row.custom) || data.floors[0];
     busy = false;
@@ -125,5 +150,31 @@ $("editor").onsubmit = event => {
 $("restore").onclick = () => save({restore: true});
 $("retry").onclick = () => refresh();
 $("level").oninput = checkLevel;
-setArtwork($("hall"), "/towers/hall.png");
+$("jump").onchange = () => choose(data.floors.find(row => row.id === Number($("jump").value)));
+$("previous").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("board").onkeydown = event => {
+  const direction = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[event.key];
+  if (!direction) return;
+  event.preventDefault();
+  step(direction);
+  $("board").focus({preventScroll: true});
+};
+
+let drag;
+$("board").onpointerdown = event => {
+  if (event.isPrimary && event.button === 0) drag = {x: event.clientX, id: event.pointerId};
+};
+$("board").onpointermove = event => {
+  if (drag?.id === event.pointerId && Math.abs(event.clientX - drag.x) > 12) {
+    $("board").setPointerCapture(event.pointerId);
+  }
+};
+$("board").onpointercancel = () => { drag = null; };
+$("board").onpointerup = event => {
+  if (drag?.id !== event.pointerId) return;
+  const delta = event.clientX - drag.x;
+  drag = null;
+  if (Math.abs(delta) > 32) step(delta < 0 ? 1 : -1);
+};
 refresh();

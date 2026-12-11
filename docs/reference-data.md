@@ -195,8 +195,8 @@ progression are written. See the
 
 ### Normal Tower enemy levels
 
-Open [Game modes → Towers](http://127.0.0.1:17658/towers), choose a floor range
-and select a floor. The directory uses the installed Normal Tower stage catalog
+Open [Game modes → Towers](http://127.0.0.1:17658/towers), select a floor on the map
+or use the floor dropdown. The map uses the installed Normal Tower stage catalog
 and artwork. Close the game, choose a visible enemy level between **1 and 180**
 and click **Apply level**. **Restore original** returns just that floor to its
 installed level. Reopen the game after editing to load the updated stage table.
