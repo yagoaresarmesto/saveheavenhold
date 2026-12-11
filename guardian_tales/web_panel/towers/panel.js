@@ -93,6 +93,7 @@ function checkLevel() {
   $("apply-all").disabled = busy || !field.validity.valid ||
     data.floors.every(row => row.level === field.valueAsNumber);
   $("restore").disabled = busy || !selected.custom;
+  $("restore-all").disabled = busy || !data.floors.some(row => row.custom);
 }
 
 function render() {
@@ -153,9 +154,9 @@ async function save(change) {
       await refresh(result.error || "Could not save this floor.", true);
       return;
     }
-    const message = change.stage === "all" ? "All floors set to level " + change.level + "." :
-      "Floor " + selected.floor + (change.restore ? " restored." : " saved.");
-    await refresh(message + " Reopen Guardian Tales to load the level.");
+    const scope = change.stage === "all" ? "All floors" : "Floor " + selected.floor;
+    const message = change.restore ? scope + " restored." : scope + " set to level " + change.level + ".";
+    await refresh(message + " Reopen Guardian Tales to load the changes.");
   } catch (error) {
     await refresh(error.message, true);
   }
@@ -167,6 +168,7 @@ $("editor").onsubmit = event => {
 };
 $("apply-all").onclick = () => save({stage: "all", level: $("level").valueAsNumber});
 $("restore").onclick = () => save({restore: true});
+$("restore-all").onclick = () => save({stage: "all", restore: true});
 $("retry").onclick = () => refresh();
 $("level").oninput = checkLevel;
 $("jump").onchange = () => choose(data.floors.find(row => row.id === Number($("jump").value)));

@@ -91,7 +91,7 @@ Use the Solo Expedition district map to select a gate and browse its stages. Dra
 
 ### Towers
 
-Open **Game modes → Towers** and click a numbered pedestal on the isometric map to inspect its floor. Use the arrows, swipe across the map, or jump straight to any floor with the dropdown. The chest displays the first reward icon and quantity. Select the floor to see all its rewards. The level editor shows the original and configured enemy levels. Close the game, choose a level from 1 to 180 and click **Apply to floor** or **Apply to all floors**. Use **Restore original** to reset that floor and reopen Guardian Tales to load the change. [Normal Tower enemy levels](reference-data.md#normal-tower-enemy-levels)
+Open **Game modes → Towers** and click a numbered pedestal on the isometric map to inspect its floor. Use the arrows, swipe across the map, or jump straight to any floor with the dropdown. The chest displays the first reward icon and quantity. Select the floor to see all its rewards. The level editor shows the original and configured enemy levels. Close the game, choose a level from 1 to 180 and click **Apply to floor** or **Apply to all floors**. Use **Restore original** for the selected floor or **Restore all original levels** for the whole Normal Tower. Reopen Guardian Tales to load the change. [Normal Tower enemy levels](reference-data.md#normal-tower-enemy-levels)
 
 ### Orbital Lift
 

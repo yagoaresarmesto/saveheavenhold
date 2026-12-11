@@ -162,11 +162,7 @@ def apply(refs, body):
         raise ValueError("Reload Towers before editing")
     if body.keys() == {"stage", "level", "revision"} and integer(body["level"], MAX_LEVEL, 1):
         level = body["level"]
-    elif (
-        body.keys() == {"stage", "restore", "revision"}
-        and body["restore"] is True
-        and body["stage"] != "all"
-    ):
+    elif body.keys() == {"stage", "restore", "revision"} and body["restore"] is True:
         level = None
     else:
         raise ValueError("Choose a level from 1 to 180 or restore the original level")

@@ -199,7 +199,7 @@ Open [Game modes → Towers](http://127.0.0.1:17658/towers), select a floor on t
 or use the floor dropdown. The map uses the installed Normal Tower stage catalog
 and artwork. Close the game, choose a visible enemy level between **1 and 180**
 and click **Apply to floor** or **Apply to all floors**. **Restore original** returns just that floor to its
-installed level. Reopen the game after editing to load the updated stage table.
+installed level. **Restore all original levels** resets every Normal Tower floor to its own catalog level. Reopen the game after editing to load the updated stage table.
 
 The earlier `tower-floor-50 enable` and `restore` commands still operate on
 floor 50 and share the panel's settings. Existing trial selections carry over.

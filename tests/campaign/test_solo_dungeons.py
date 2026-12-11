@@ -272,6 +272,21 @@ class SoloDungeonTests(unittest.TestCase):
         stages = json.loads(source_tables(packet.body)["stages"][1])
         self.assertEqual(stages[0]["StandardLevel"]["KakaoGlobal"], 179)
         self.assertEqual(stages[1:], [second, other])
+        tower_levels.apply(refs, dict(bulk, level=150, revision=1))
+        restore = dict(stage="all", restore=True, revision=2)
+        with self.assertRaises(tower_levels.LevelChanged):
+            tower_levels.apply(refs, dict(restore, revision=1))
+        tower_levels.apply(refs, restore)
+        tower_levels.apply(refs, dict(restore, revision=3))
+        state = tower_levels.state(refs)
+        self.assertEqual(state["revision"], 3)
+        self.assertEqual(
+            [(r["level"], r["custom"]) for r in state["floors"]], [(10, False), (180, False)]
+        )
+        packet = self.session.handle(request("/static-data/get", {}))
+        self.assertEqual(
+            json.loads(source_tables(packet.body)["stages"][1]), [floor, second, other]
+        )
 
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(
