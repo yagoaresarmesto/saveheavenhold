@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-floor enemy levels for the Normal and Heavenhold Towers, applied to the Global static response."""
+"""Per-floor enemy levels for the Normal, Heavenhold and Horizon Towers, applied to the Global static response."""
 
 import json
 from functools import lru_cache
@@ -14,6 +14,14 @@ from guardian_tales.settlement.village import integer
 MAX_LEVEL = 180
 NORMAL_TOWER = 20201
 HEAVENHOLD_TOWER = 20202
+HORIZON_TOWERS = {
+    "light": 23001,
+    "basic": 23002,
+    "fire": 23003,
+    "water": 23004,
+    "earth": 23005,
+    "dark": 23006,
+}
 FLOOR_LIMITS = {NORMAL_TOWER: 50, HEAVENHOLD_TOWER: 90}
 # Keep the original file and lock so the floor-50 CLI and web panel share one revision.
 SELECTION = "tower_floor_50_trial.json"
@@ -48,7 +56,7 @@ def catalog(body):
     tables = source_tables(body)
     if not {"stages", "__checksum__"} <= tables.keys():
         raise ValueError("Missing Tower stage tables")
-    floors = _floors(json.loads(tables["stages"][1]))
+    floors = _floors(json.loads(tables["stages"][1]), tables)
     items = (
         {item["Id"]: item for item in json.loads(tables["items"][1])} if "items" in tables else {}
     )
@@ -57,20 +65,28 @@ def catalog(body):
             item = items.get(reward["id"], {})
             sprite = item.get("SpriteName") or {}
             reward["sprite"] = sprite.get("default")
+            reward["itemType"] = item.get("Type")
             name = item.get("Name") or f"Item {reward['id']}"
             reward["name"] = name.replace("_", " ").title()
     return floors
 
 
-def _floors(stages):
+def _floors(stages, tables):
+    limits = FLOOR_LIMITS.copy()
+    if "tower2" in tables:
+        for entry in json.loads(tables["tower2"][1]).get("ElementalTowers", []):
+            tower = 23000 + entry["ChapterId"]
+            limit = region(entry.get("TotalFloors"))
+            if tower in HORIZON_TOWERS.values() and integer(limit, minimum=1):
+                limits[tower] = limit
     result = {}
     for row in stages:
         ident = row["Id"]
         tower = ident // 10000
-        if tower not in FLOOR_LIMITS or "Tower" not in (row.get("Event") or []):
+        if tower not in limits or "Tower" not in (row.get("Event") or []):
             continue
         floor = row["StageNo"]
-        if not integer(floor, FLOOR_LIMITS[tower], 1) or ident != tower * 10000 + floor:
+        if not integer(floor, limits[tower], 1) or ident != tower * 10000 + floor:
             continue
         original = region(row.get("StandardLevel"))
         if (
@@ -80,7 +96,8 @@ def _floors(stages):
         ):
             raise ValueError("Invalid original Tower floor level")
         tile = (region(row.get("Tilemap")) or "").split("_")
-        kind = tile[1] if len(tile) >= 3 and tile[0] == "tower" else "stage"
+        kind_index = 2 if tower in HORIZON_TOWERS.values() else 1
+        kind = tile[kind_index] if len(tile) > kind_index and tile[0] == "tower" else "stage"
         rewards = region(row.get("Rewards"))
         drops = [
             {"id": entry["ItemId"], "amount": entry["Amount"]}
@@ -109,7 +126,7 @@ def prepare(body, levels, revision):
     content = tables["stages"][1]
     if overrides:
         stages = json.loads(content)
-        if not overrides.keys() <= _floors(stages).keys():
+        if not overrides.keys() <= _floors(stages, tables).keys():
             raise ValueError("Unknown Tower floor in saved settings")
         for row in stages:
             if row["Id"] in overrides:

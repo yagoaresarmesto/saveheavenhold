@@ -195,7 +195,7 @@ progression are written. See the
 
 ### Tower enemy levels
 
-Open [Game modes → Towers](http://127.0.0.1:17658/towers), choose **Normal Tower** or **Heavenhold Tower**, then select a floor on the map
+Open [Game modes → Towers](http://127.0.0.1:17658/towers), choose **Normal Tower**, **Heavenhold Tower**, or one of the six **Tower of Horizon** elements, then select a floor on the map
 or use the floor dropdown. Each map uses its own installed stage catalog and artwork. Close the game, choose a visible enemy level between **1 and 180**
 and click **Apply to floor** or **Apply to all floors**. **Restore original** returns just that floor to its
 installed level. **Restore all original levels** resets every floor in the selected tower to its own catalog level. Reopen the game after editing to load the updated stage table.
@@ -204,6 +204,8 @@ The earlier `tower-floor-50 enable` and `restore` commands still operate on
 Normal Tower floor 50 and share the panel's settings. Existing trial selections carry over.
 On Android 3.58 the original visible level for floor 50 is 60. The boss was
 confirmed at level 130 in combat after applying the override.
+
+Horizon uses the installed catalog's floor count for each element. Bulk edits and restores affect only the selected element. The web panel reads its map artwork from the matching elemental world-map bundle.
 
 ### Per-stage enemy levels
 

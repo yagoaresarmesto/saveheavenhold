@@ -133,11 +133,16 @@ MODES = (
 )
 PAGES = {mode.path: mode for mode in MODES}
 API = {f"/api/{mode.slug}": mode.editor for mode in MODES}
-API["/api/towers/heavenhold"] = Editor(
-    partial(tower_levels.state, tower=tower_levels.HEAVENHOLD_TOWER),
-    partial(tower_levels.apply, tower=tower_levels.HEAVENHOLD_TOWER),
-    tower_levels.LevelChanged,
+tower_editors = {"heavenhold": tower_levels.HEAVENHOLD_TOWER}
+tower_editors.update(
+    {f"horizon/{element}": ident for element, ident in tower_levels.HORIZON_TOWERS.items()}
 )
+for slug, ident in tower_editors.items():
+    API[f"/api/towers/{slug}"] = Editor(
+        partial(tower_levels.state, tower=ident),
+        partial(tower_levels.apply, tower=ident),
+        tower_levels.LevelChanged,
+    )
 API["/api/orbital-lift/boards"] = Editor(
     orbital_boards.state, orbital_boards.apply, orbital_levels.LevelChanged
 )
@@ -161,6 +166,18 @@ for mode in MODES:
     for suffix, mime in (("css", CSS), ("js", JS)):
         FILES[f"/{mode.slug}.{suffix}"] = (mode.directory / f"panel.{suffix}", mime)
 MEDIA = {
+    **{
+        f"/towers/horizon/{element}/{name}.png": (
+            partial(
+                tower_art.image,
+                name=name,
+                bundle="worldmap_" + {"basic": "none", "water": "ice"}.get(element, element),
+            ),
+            "image/png",
+        )
+        for element in tower_levels.HORIZON_TOWERS
+        for name in (*tower_art.ROOMS, "bg1")
+    },
     **{
         f"/towers/{prefix}{name}.png": (
             partial(tower_art.image, name=name, bundle=bundle),

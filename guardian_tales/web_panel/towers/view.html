@@ -5,7 +5,18 @@
       <p id="summary" class="tower-summary" role="status">Loading floors…</p>
     </div>
     <label class="tower-choice" for="tower">Tower
-      <select id="tower"><option value="normal">Normal Tower</option><option value="heavenhold">Heavenhold Tower</option></select>
+      <select id="tower">
+        <option value="normal">Normal Tower</option>
+        <option value="heavenhold">Heavenhold Tower</option>
+        <optgroup label="Tower of Horizon">
+          <option value="horizon/basic">Basic Horizon</option>
+          <option value="horizon/dark">Dark Horizon</option>
+          <option value="horizon/earth">Earth Horizon</option>
+          <option value="horizon/fire">Fire Horizon</option>
+          <option value="horizon/light">Light Horizon</option>
+          <option value="horizon/water">Water Horizon</option>
+        </optgroup>
+      </select>
     </label>
   </section>
   <div class="tower-layout" id="tower-layout" hidden>

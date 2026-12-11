@@ -22,7 +22,7 @@ _lock = Lock()
 
 
 @lru_cache(maxsize=2)
-def _pieces(path, stamp, bundle):
+def _pieces(path, stamp, bundle, tile_color):
     """Project the game-piece meshes onto the front of each room."""
     import math
 
@@ -33,6 +33,9 @@ def _pieces(path, stamp, bundle):
     base_color, figure_color = (
         ((31, 143, 111), (70, 115, 116)) if bundle == "type_b" else ((156, 99, 50), (135, 80, 51))
     )
+    if bundle.startswith("worldmap_"):
+        base_color = tuple(min(255, int(c * 1.35) + 32) for c in tile_color)
+        figure_color = tuple(min(255, c + 26) for c in base_color)
     meshes = {}
     for obj in UnityPy.load(path.read_bytes()).objects:
         if obj.type.name == "Mesh" and obj.peek_name() in {
@@ -148,6 +151,9 @@ def _board(path, stamp):
         side, top_color = (
             ("#273333", "#465657") if path.name == "type_b" else ("#856e50", "#dacbab")
         )
+        if path.name.startswith("worldmap_"):
+            color = textures["floor00"].resize((1, 1)).getpixel((0, 0))[:3]
+            side, top_color = tuple(c // 2 for c in color), color
         for offset, fill in ((9, side), (0, top_color)):
             for left, top in tile_boxes:
                 cx, cy = left + 16, top + 10 + offset
@@ -161,7 +167,9 @@ def _board(path, stamp):
 
 
 def image(references, *, name, bundle="type_a"):
-    path = references.directory.parent / "resources/files/AssetBundles/Android/ui/tower" / bundle
+    assets = references.directory.parent / "resources/files/AssetBundles/Android"
+    directory = "ondemand/elemental_tower" if bundle.startswith("worldmap_") else "ui/tower"
+    path = assets / directory / bundle
     if not path.is_file() or not decoder_available():
         raise FileNotFoundError(
             "Tower artwork requires the installed Tower UI bundle and panel-art"
@@ -169,7 +177,7 @@ def image(references, *, name, bundle="type_a"):
     stat = path.stat()
     stamp = (stat.st_mtime_ns, stat.st_size)
 
-    base = path.with_name("base")
+    base = assets / "ui/tower/base"
     base_stat = (
         base.stat()
         if base.is_file() and name in ("room_battle", "room_boss", "room_puzzle")
@@ -179,10 +187,19 @@ def image(references, *, name, bundle="type_a"):
 
     def render():
         with _lock:
-            pixels = _board(path, stamp)[MARKERS.get(name, name)]
+            board = _board(path, stamp)
+            pixels = board[MARKERS.get(name, name)]
             if mesh_stamp:
                 pixels = pixels.copy()
-                pixels.alpha_composite(_pieces(base, mesh_stamp, bundle)[name], (181, 117))
+                pixels.alpha_composite(
+                    _pieces(
+                        base,
+                        mesh_stamp,
+                        bundle,
+                        board["floor00"].resize((1, 1)).getpixel((0, 0))[:3],
+                    )[name],
+                    (181, 117),
+                )
         output = BytesIO()
         pixels.save(output, format="PNG")
         return output.getvalue()

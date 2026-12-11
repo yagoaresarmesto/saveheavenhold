@@ -1,11 +1,15 @@
 import { $, feedback, setArtwork } from "/panel.js";
 
-function towerPath() { return $("tower").value === "heavenhold" ? "/towers/heavenhold" : "/towers"; }
-const types = {boss: "Boss", puzzle: "Puzzle", battle: "Battle", run: "Run", battlepuzzle: "Battle & puzzle"};
+function towerPath() { return $("tower").value === "normal" ? "/towers" : "/towers/" + $("tower").value; }
+const types = {elite: "Elite", boss: "Boss", puzzle: "Puzzle", battle: "Battle", run: "Run", battlepuzzle: "Battle & puzzle"};
 let data, selected;
 let busy = false;
 
-function art(row) { return towerPath() + "/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png"; }
+function art(row) {
+  const tower = $("tower").value;
+  if (tower.startsWith("horizon/")) return "/elements/" + tower.split("/")[1] + ".png";
+  return towerPath() + "/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png";
+}
 
 function choose(row) {
   if (!row || busy) return;
@@ -26,7 +30,8 @@ function roomImage(kind) {
 function rewardIcon(drop) {
   const icon = document.createElement("img");
   icon.alt = "";
-  setArtwork(icon, drop.sprite ? "/towers/rewards/" + encodeURIComponent(drop.sprite) + ".png" : "");
+  const directory = drop.itemType === "costume" ? "/heroes/sprites/" : "/towers/rewards/";
+  setArtwork(icon, drop.sprite ? directory + encodeURIComponent(drop.sprite) + ".png" : "");
   return icon;
 }
 
@@ -179,7 +184,11 @@ $("tower").onchange = () => {
   selected = null;
   data = null;
   $("tower-layout").hidden = true;
-  $("tower").closest("main").dataset.tower = $("tower").value;
+  const page = $("tower").closest("main");
+  page.dataset.tower = $("tower").value;
+  if (page.dataset.tower.startsWith("horizon/")) {
+    page.style.setProperty("--horizon-scenery", 'url("' + towerPath() + '/bg1.png")');
+  }
   $("summary").textContent = "Loading floors…";
   feedback("");
   refresh();
