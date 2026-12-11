@@ -233,6 +233,46 @@ class SoloDungeonTests(unittest.TestCase):
         tower_levels.apply(refs, dict(stage=first["Id"], restore=True, revision=state["revision"]))
         self.assertFalse(any(row["custom"] for row in tower_levels.state(refs)["floors"]))
 
+    def test_normal_tower_rewards_and_bulk_level_are_catalog_scoped(self):
+        floor = dict(
+            Id=202010001,
+            StageNo=1,
+            Event=["Tower"],
+            StandardLevel={"Default": 9},
+            Rewards={
+                "Default": [],
+                "KakaoGlobal": [{"ItemId": 70003, "Amount": 40}, {"ItemId": 70004, "Amount": 500}],
+            },
+        )
+        second = dict(floor, Id=202010002, StageNo=2, StandardLevel={"Default": 179})
+        other = dict(floor, Id=202020001)
+        items = [
+            dict(Id=70003, Name="free_gem", SpriteName={"default": "gem"}),
+            dict(Id=70004, Name="experience", SpriteName={"default": "exp"}),
+        ]
+        self.write_tables(
+            {"stages": [floor, second, other], "items": items, "__checksum__": "stock"}
+        )
+        refs = self.store.references
+        rewards = tower_levels.state(refs)["floors"][0]["rewards"]
+        self.assertEqual([(r["sprite"], r["amount"]) for r in rewards], [("gem", 40), ("exp", 500)])
+        bulk = dict(stage="all", level=180, revision=0)
+        with self.assertRaises(ValueError):
+            tower_levels.apply(refs, dict(bulk, level=181))
+        tower_levels.apply(refs, bulk)
+        with self.assertRaises(tower_levels.LevelChanged):
+            tower_levels.apply(refs, bulk)
+        tower_levels.apply(refs, dict(bulk, revision=1))
+        state = tower_levels.state(refs)
+        self.assertEqual(state["revision"], 1)
+        self.assertEqual(
+            [(r["level"], r["custom"]) for r in state["floors"]], [(180, True), (180, False)]
+        )
+        packet = self.session.handle(request("/static-data/get", {}))
+        stages = json.loads(source_tables(packet.body)["stages"][1])
+        self.assertEqual(stages[0]["StandardLevel"]["KakaoGlobal"], 179)
+        self.assertEqual(stages[1:], [second, other])
+
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(
             {

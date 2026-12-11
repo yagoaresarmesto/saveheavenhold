@@ -8,6 +8,7 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
+from guardian_tales.inventory_panel.catalog import ICONS as ITEM_ICONS
 from guardian_tales.modes import tower_levels
 from guardian_tales.modes.expedition.expedition_levels import LevelSelectionChanged
 from guardian_tales.modes.guild import meteor_calendar
@@ -239,6 +240,9 @@ MEDIA = {
 
 
 def media_resource(path):
+    reward = re.fullmatch(r"/towers/rewards/([a-zA-Z0-9_-]{1,100})\.png", path)
+    if reward:
+        return partial(ITEM_ICONS.read, frame=reward[1]), "image/png"
     hero = re.fullmatch(r"/heroes/sprites/([a-zA-Z0-9_.-]{1,100})\.png", path)
     if hero:
         return partial(CHARACTERS.read, frame=hero[1]), "image/png"

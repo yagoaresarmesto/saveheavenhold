@@ -46,7 +46,18 @@ def catalog(body):
     tables = source_tables(body)
     if not {"stages", "__checksum__"} <= tables.keys():
         raise ValueError("Missing Tower stage tables")
-    return _floors(json.loads(tables["stages"][1]))
+    floors = _floors(json.loads(tables["stages"][1]))
+    items = (
+        {item["Id"]: item for item in json.loads(tables["items"][1])} if "items" in tables else {}
+    )
+    for floor in floors.values():
+        for reward in floor["rewards"]:
+            item = items.get(reward["id"], {})
+            sprite = item.get("SpriteName") or {}
+            reward["sprite"] = sprite.get("default")
+            name = item.get("Name") or f"Item {reward['id']}"
+            reward["name"] = name.replace("_", " ").title()
+    return floors
 
 
 def _floors(stages):
@@ -68,14 +79,20 @@ def _floors(stages):
         tile = (region(row.get("Tilemap")) or "").split("_")
         kind = tile[1] if len(tile) >= 3 and tile[0] == "tower" else "stage"
         rewards = region(row.get("Rewards"))
-        first = rewards[0] if isinstance(rewards, list) and rewards else None
-        amount = first.get("Amount") if isinstance(first, dict) else None
+        drops = [
+            {"id": entry["ItemId"], "amount": entry["Amount"]}
+            for entry in (rewards or [])
+            if isinstance(entry, dict)
+            and integer(entry.get("ItemId"), minimum=1)
+            and integer(entry.get("Amount"), minimum=1)
+        ]
         result[ident] = dict(
             id=ident,
             floor=floor,
             original=original + 1,
             kind=kind,
-            rewardAmount=amount if integer(amount, minimum=1) else None,
+            rewardAmount=drops[0]["amount"] if drops else None,
+            rewards=drops,
         )
     if not result:
         raise ValueError("Normal Tower floors are missing from the installed catalog")
@@ -119,15 +136,16 @@ def set_level(refs, stage, level, *, expected_revision=None):
             raise LevelChanged("Tower levels changed. Review the current floor and try again.")
         source = refs.read_bytes("static_data_get.bin")
         floors = catalog(source)
-        if not integer(stage, minimum=1) or stage not in floors:
+        if stage != "all" and (not integer(stage, minimum=1) or stage not in floors):
             raise ValueError("Choose a floor from the normal Tower")
         if level is not None and not integer(level, MAX_LEVEL, 1):
             raise ValueError("Choose an enemy level from 1 to 180")
         overrides = dict(pairs)
-        if level is None or level == floors[stage]["original"]:
-            overrides.pop(stage, None)
-        else:
-            overrides[stage] = level
+        for target in floors if stage == "all" else (stage,):
+            if level is None or level == floors[target]["original"]:
+                overrides.pop(target, None)
+            else:
+                overrides[target] = level
         updated = tuple(sorted(overrides.items()))
         if updated != pairs:
             revision += 1
@@ -144,7 +162,11 @@ def apply(refs, body):
         raise ValueError("Reload Towers before editing")
     if body.keys() == {"stage", "level", "revision"} and integer(body["level"], MAX_LEVEL, 1):
         level = body["level"]
-    elif body.keys() == {"stage", "restore", "revision"} and body["restore"] is True:
+    elif (
+        body.keys() == {"stage", "restore", "revision"}
+        and body["restore"] is True
+        and body["stage"] != "all"
+    ):
         level = None
     else:
         raise ValueError("Choose a level from 1 to 180 or restore the original level")

@@ -45,6 +45,10 @@
   background: linear-gradient(#f6cf73, #c38530); color: #382414;
   border: 2px solid #775021; border-radius: 4px; font-size: calc(9 * var(--pixel)); font-weight: 800;
 }
+.reward img { width: calc(20 * var(--pixel)); height: calc(20 * var(--pixel)); object-fit: contain; image-rendering: pixelated; }
+#rewards { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; padding: 0; }
+#rewards li { display: flex; align-items: center; gap: 4px; font-size: .82rem; color: #e4d4b8; }
+#rewards img { width: 25px; height: 25px; object-fit: contain; image-rendering: pixelated; }
 .map-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px var(--inset); border-top: 1px solid var(--line); }
 .map-nav span { font-size: .85rem; color: #cfdaeb; }
 .map-nav button:disabled { opacity: .46; }

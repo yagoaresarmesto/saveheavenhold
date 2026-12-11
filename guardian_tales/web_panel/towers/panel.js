@@ -23,6 +23,13 @@ function roomImage(kind) {
   return ["puzzle", "run", "battlepuzzle"].includes(kind) ? "puzzle" : "battle";
 }
 
+function rewardIcon(drop) {
+  const icon = document.createElement("img");
+  icon.alt = "";
+  setArtwork(icon, drop.sprite ? "/towers/rewards/" + encodeURIComponent(drop.sprite) + ".png" : "");
+  return icon;
+}
+
 function roomNode(index, center) {
   const row = data.floors[index];
   const kind = row?.kind || (index < 0 ? "start" : "end");
@@ -52,11 +59,14 @@ function roomNode(index, center) {
   plaque.className = "number-plaque";
   plaque.textContent = row.floor;
   target.append(plaque);
-  if (row.rewardAmount) {
+  const drop = row.rewards?.[0];
+  if (drop) {
     const reward = document.createElement("span");
     reward.className = "reward";
-    reward.textContent = "×" + row.rewardAmount.toLocaleString("en-US");
-    reward.title = "Floor reward quantity";
+    const quantity = "×" + drop.amount.toLocaleString("en-US");
+    reward.append(rewardIcon(drop), quantity);
+    reward.title = drop.name + " " + quantity;
+    target.setAttribute("aria-label", target.getAttribute("aria-label") + ", " + reward.title);
     target.append(reward);
   }
   section.append(target);
@@ -80,6 +90,8 @@ function renderMap() {
 function checkLevel() {
   const field = $("level");
   $("apply").disabled = busy || !field.validity.valid || field.valueAsNumber === selected.level;
+  $("apply-all").disabled = busy || !field.validity.valid ||
+    data.floors.every(row => row.level === field.valueAsNumber);
   $("restore").disabled = busy || !selected.custom;
 }
 
@@ -90,6 +102,11 @@ function render() {
   $("kind").textContent = types[selected.kind] || "Stage";
   $("selected-floor").textContent = "Floor " + selected.floor;
   setArtwork($("marker"), art(selected));
+  $("rewards").replaceChildren(...(selected.rewards || []).map(drop => {
+    const item = document.createElement("li");
+    item.append(rewardIcon(drop), drop.name + " ×" + drop.amount.toLocaleString("en-US"));
+    return item;
+  }));
   $("original").textContent = selected.original;
   $("current").textContent = selected.level;
   $("bounds").textContent = "1–" + data.maxLevel;
@@ -136,8 +153,9 @@ async function save(change) {
       await refresh(result.error || "Could not save this floor.", true);
       return;
     }
-    await refresh("Floor " + selected.floor + (change.restore ? " restored." : " saved.") +
-      " Reopen Guardian Tales to load the level.");
+    const message = change.stage === "all" ? "All floors set to level " + change.level + "." :
+      "Floor " + selected.floor + (change.restore ? " restored." : " saved.");
+    await refresh(message + " Reopen Guardian Tales to load the level.");
   } catch (error) {
     await refresh(error.message, true);
   }
@@ -147,6 +165,7 @@ $("editor").onsubmit = event => {
   event.preventDefault();
   if (!$("apply").disabled) save({level: $("level").valueAsNumber});
 };
+$("apply-all").onclick = () => save({stage: "all", level: $("level").valueAsNumber});
 $("restore").onclick = () => save({restore: true});
 $("retry").onclick = () => refresh();
 $("level").oninput = checkLevel;

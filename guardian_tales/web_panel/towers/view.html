@@ -25,11 +25,13 @@
       <form id="editor">
         <fieldset id="controls" disabled>
           <div class="floor-preview"><img id="marker" alt="" hidden><div><span id="kind"></span><strong id="selected-floor">Select a floor</strong></div></div>
+          <ul id="rewards" aria-label="Floor rewards"></ul>
           <dl class="tower-stats"><div><dt>Original</dt><dd id="original">—</dd></div><div><dt>Configured</dt><dd id="current">—</dd></div></dl>
           <label class="label" for="level">New enemy level <small id="bounds"></small></label>
           <input type="number" id="level" min="1" step="1" required>
           <div class="tower-actions">
-            <button type="submit" id="apply" class="primary-action">Apply level</button>
+            <button type="submit" id="apply" class="primary-action">Apply to floor</button>
+            <button type="button" id="apply-all">Apply to all floors</button>
             <button type="button" id="restore">Restore original</button>
           </div>
         </fieldset>
