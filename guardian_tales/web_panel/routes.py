@@ -176,7 +176,7 @@ MEDIA = {
             "image/png",
         )
         for element in tower_levels.HORIZON_TOWERS
-        for name in (*tower_art.ROOMS, "bg1")
+        for name in (*tower_art.ROOMS, "bg1", "bg2")
     },
     **{
         f"/towers/{prefix}{name}.png": (

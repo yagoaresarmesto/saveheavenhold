@@ -22,7 +22,7 @@ _lock = Lock()
 
 
 @lru_cache(maxsize=2)
-def _pieces(path, stamp, bundle, tile_color):
+def _pieces(path, stamp, bundle, glow_color):
     """Project the game-piece meshes onto the front of each room."""
     import math
 
@@ -33,25 +33,28 @@ def _pieces(path, stamp, bundle, tile_color):
     base_color, figure_color = (
         ((31, 143, 111), (70, 115, 116)) if bundle == "type_b" else ((156, 99, 50), (135, 80, 51))
     )
-    if bundle.startswith("worldmap_"):
-        base_color = tuple(min(255, int(c * 1.35) + 32) for c in tile_color)
-        figure_color = tuple(min(255, c + 26) for c in base_color)
+    figure_meshes = {kind: "piece_" + kind for kind in ("battle", "puzzle", "boss")}
+    if glow_color:
+        # The elemental prefabs use the HAL model family, with the elite in the puzzle slot.
+        figure_meshes = {
+            "battle": "piece_hal",
+            "puzzle": "piece_hal_elite",
+            "boss": "piece_hal_boss",
+        }
+        base_color = tuple(round(35 + c * 0.17) for c in glow_color)
+        figure_color = tuple(round(38 + c * 0.10) for c in glow_color)
     meshes = {}
+    names = {"piece_target", *figure_meshes.values()}
     for obj in UnityPy.load(path.read_bytes()).objects:
-        if obj.type.name == "Mesh" and obj.peek_name() in {
-            "piece_target",
-            "piece_boss",
-            "piece_battle",
-            "piece_puzzle",
-        }:
+        if obj.type.name == "Mesh" and obj.peek_name() in names:
             mesh = MeshHandler(obj.read())
             mesh.process()
             meshes[obj.peek_name()] = (mesh.m_Vertices, mesh.get_triangles()[0])
 
     result = {}
-    for kind in ("battle", "puzzle", "boss"):
+    for kind, figure in figure_meshes.items():
         faces = []
-        for name, lift in (("piece_target", 0), ("piece_" + kind, 0.54)):
+        for name, lift in (("piece_target", 0), (figure, 0.54)):
             verts, triangles = meshes[name]
             # Tip the miniature onto its side as on the in-game tabletop.
             points = [(y + lift, 1.15 - x, z) for x, y, z in verts]
@@ -85,6 +88,22 @@ def _pieces(path, stamp, bundle, tile_color):
         draw.ellipse((26, 83, 153 if kind == "boss" else 115, 116), fill=(40, 26, 31, 72))
         for _, poly, color in sorted(faces, key=lambda face: face[0]):
             draw.polygon(poly, fill=color)
+        if glow_color:
+            # Centers of the emissive eyes in the source piece prefabs, before tipping the piece.
+            eyes = {
+                "battle": [(0, 1.96, -0.15, 1)],
+                "puzzle": [(0, 1.96, -0.15, 1), (0, 0.92, -0.15, 1)],
+                "boss": [
+                    (0, 2.22, -0.29, 1.64),
+                    (0.60, 0.65, -0.41, 0.75),
+                    (-0.60, 0.55, -0.50, 0.54),
+                ],
+            }
+            for px, py, z, scale in eyes[kind]:
+                x, y = py + 0.54, 1.15 - px
+                cx, cy = 2 * (24 + (x + z) * 16), 2 * (46 + (x - z) * 8 - y * 19.57)
+                rx, ry = 5 * scale, 4 * scale
+                draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=glow_color)
         result["room_" + kind] = icon.resize((112, 90), Image.Resampling.LANCZOS)
     return result
 
@@ -104,8 +123,8 @@ def _board(path, stamp):
         if obj.type.name == "Sprite":
             sprite = obj.read()
             sprites[obj.path_id] = (sprite.m_Name, sprite.image.convert("RGBA"), sprite.m_Pivot)
-        elif obj.type.name == "Texture2D" and obj.peek_name() == "table":
-            textures["table"] = obj.read().image.convert("RGB")
+        elif obj.type.name == "Texture2D" and obj.peek_name() in {"table", "matcap_ex"}:
+            textures[obj.peek_name()] = obj.read().image.convert("RGB")
         elif obj.type.name == "Transform":
             transform = obj.read()
             transforms[transform.m_GameObject.path_id] = transform
@@ -129,6 +148,8 @@ def _board(path, stamp):
                 room = games[node.m_GameObject.path_id].m_Name
                 if room in parts:
                     name, pixels, pivot = sprites[renderer.m_Sprite.path_id]
+                    if name in {"bg1", "bg2"}:
+                        break  # Draw distant scenery behind the whole map, outside room bounds.
                     u, v = 208 + 16 * (x + z), 158 + 8 * (x - z)
                     left = round(u - pixels.width * pivot.x)
                     top = round(v - 19.57 * y - pixels.height * (1 - pivot.y))
@@ -191,17 +212,16 @@ def image(references, *, name, bundle="type_a"):
             pixels = board[MARKERS.get(name, name)]
             if mesh_stamp:
                 pixels = pixels.copy()
-                pixels.alpha_composite(
-                    _pieces(
-                        base,
-                        mesh_stamp,
-                        bundle,
-                        board["floor00"].resize((1, 1)).getpixel((0, 0))[:3],
-                    )[name],
-                    (181, 117),
-                )
+                glow_color = None
+                if bundle.startswith("worldmap_"):
+                    matcap = board["matcap_ex"]
+                    glow_color = matcap.resize((1, 1)).getpixel((0, 0))
+                    peak = max(1, max(glow_color))
+                    glow_color = tuple(round(245 * c / peak) for c in glow_color)
+                piece = _pieces(base, mesh_stamp, bundle, glow_color)[name]
+                pixels.alpha_composite(piece, (181, 117))
         output = BytesIO()
         pixels.save(output, format="PNG")
         return output.getvalue()
 
-    return cached_art(path, ("tower-board-v5", name), (stamp, mesh_stamp), render)
+    return cached_art(path, ("tower-board-v6-horizon", name), (stamp, mesh_stamp), render)

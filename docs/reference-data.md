@@ -205,7 +205,7 @@ Normal Tower floor 50 and share the panel's settings. Existing trial selections 
 On Android 3.58 the original visible level for floor 50 is 60. The boss was
 confirmed at level 130 in combat after applying the override.
 
-Horizon uses the installed catalog's floor count for each element. Bulk edits and restores affect only the selected element. The web panel reads its map artwork from the matching elemental world-map bundle.
+Horizon uses the installed catalog's floor count for each element. Bulk edits and restores affect only the selected element. The web panel reads its map artwork from the matching elemental world-map bundle. The map uses that element's scenery and accent lighting, with distinct pieces for battle, elite and boss floors.
 
 ### Per-stage enemy levels
 

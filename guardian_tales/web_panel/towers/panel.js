@@ -23,6 +23,7 @@ function step(offset) {
 }
 
 function roomImage(kind) {
+  if (kind === "elite") return "puzzle";
   if (kind === "boss" || kind === "start" || kind === "end") return kind;
   return ["puzzle", "run", "battlepuzzle"].includes(kind) ? "puzzle" : "battle";
 }
@@ -187,6 +188,7 @@ $("tower").onchange = () => {
   const page = $("tower").closest("main");
   page.dataset.tower = $("tower").value;
   if (page.dataset.tower.startsWith("horizon/")) {
+    page.style.setProperty("--horizon-spire", 'url("' + towerPath() + '/bg2.png")');
     page.style.setProperty("--horizon-scenery", 'url("' + towerPath() + '/bg1.png")');
   }
   $("summary").textContent = "Loading floors…";

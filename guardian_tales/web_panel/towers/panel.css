@@ -14,19 +14,37 @@
 }
 .towers-page[data-tower="heavenhold"] #board::after { background: radial-gradient(ellipse at center, transparent 40%, #03161780); }
 .towers-page[data-tower="heavenhold"] .floor-preview { background: radial-gradient(ellipse at 15% 100%, #28625e, #203643 70%); }
-[data-tower="horizon/basic"] { --element: #946344; }
-[data-tower="horizon/dark"] { --element: #513877; }
-[data-tower="horizon/earth"] { --element: #3e644d; }
-[data-tower="horizon/fire"] { --element: #81323a; }
-[data-tower="horizon/light"] { --element: #887a4c; }
-[data-tower="horizon/water"] { --element: #346882; }
+[data-tower="horizon/basic"] { --element: #364c48; --rune: #9de3d1; }
+[data-tower="horizon/dark"] { --element: #422648; --rune: #d78aff; }
+[data-tower="horizon/earth"] { --element: #31432b; --rune: #bded79; }
+[data-tower="horizon/fire"] { --element: #6a2318; --rune: #ff922b; --light: #ff601c; }
+[data-tower="horizon/light"] { --element: #5e5130; --rune: #ffe893; }
+[data-tower="horizon/water"] { --element: #254652; --rune: #76ddff; }
 [data-tower^="horizon/"] .tower-banner, [data-tower^="horizon/"] .floor-preview {
   background: linear-gradient(110deg, #162332 12%, var(--element));
 }
-[data-tower^="horizon/"] #board { background: radial-gradient(ellipse at center, var(--element), #111820); }
+[data-tower^="horizon/"] #board {
+  background: radial-gradient(ellipse at 46% 35%, var(--element) 20%, color-mix(in srgb, var(--element) 35%, #090711) 100%);
+}
 [data-tower^="horizon/"] #board::before {
   inset: 0; transform: none;
-  background: var(--horizon-scenery) 92% 18% / auto 60% no-repeat;
+  background: var(--horizon-scenery) 6% 96% / auto 155% no-repeat,
+    var(--horizon-spire) 86% 20% / auto 125% no-repeat;
+  image-rendering: pixelated;
+}
+[data-tower^="horizon/"] #board::after {
+  z-index: 9;
+  background: radial-gradient(ellipse at 48% 35%, color-mix(in srgb, var(--light, var(--rune)) 27%, transparent), transparent 67%),
+    radial-gradient(ellipse at center, transparent 37%, #09040b66);
+}
+[data-tower^="horizon/"] .number-plaque {
+  font-family: system-ui, sans-serif; font-weight: 850;
+  color: var(--rune); text-shadow: 0 1px 2px #170914, 0 0 3px #24161a;
+}
+[data-tower^="horizon/"] .room-target[aria-pressed="true"] .number-plaque {
+  color: var(--rune); background: transparent; box-shadow: none;
+  text-shadow: 0 1px 2px #170914, 0 0 6px var(--element);
+  text-decoration: underline; text-underline-offset: .15em;
 }
 .tower-summary { margin-top: 6px; color: #d7dbe1; font-variant-numeric: tabular-nums; }
 .tower-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 32%); gap: 16px; margin-block: 16px; align-items: start; }
