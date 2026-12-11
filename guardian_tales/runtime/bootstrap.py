@@ -102,6 +102,7 @@ from guardian_tales.modes import (
     rift,
     single_raid,
     solo_dungeons,
+    tower_trial,
 )
 from guardian_tales.modes.expedition import (
     coop_coins,
@@ -1560,8 +1561,18 @@ class BootstrapSession:
                         orbital_levels.prepare_selection,
                     )
 
+                def tower_seed(references, name, value):
+                    return selected_static_seed(
+                        references,
+                        name,
+                        value,
+                        orbital_seed,
+                        tower_trial.selection,
+                        tower_trial.prepare,
+                    )
+
                 seed = meteor_calendar.bootstrap_seed(
-                    self.store.references, filename, body, orbital_seed
+                    self.store.references, filename, body, tower_seed
                 )
             except ValueError as exc:
                 raise PacketError(str(exc)) from exc

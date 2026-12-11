@@ -19,6 +19,7 @@ COMMANDS = {
         "modes.expedition.expedition_levels",
         "List, set or restore per-stage Expedition enemy levels",
     ),
+    "tower-floor-50": ("modes.tower_trial", "Try or restore level 130 on normal Tower floor 50"),
     "tetis-map-trial": (
         "modes.tetis.tetis_map_trial",
         "Try or restore the preserved map on Tetis S1 floor 1",

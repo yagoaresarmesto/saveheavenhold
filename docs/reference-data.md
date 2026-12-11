@@ -193,6 +193,16 @@ requests remain read-only, including repeated reports; no records, rewards or
 progression are written. See the
 [standard TimeSpan format](https://learn.microsoft.com/en-us/dotnet/standard/base-types/standard-timespan-format-strings).
 
+### Normal Tower floor 50 trial
+
+Run `python -m guardian_tales tower-floor-50 enable --reference-dir local/client-data-358/reference`
+to serve visible enemy level 130 on normal Tower floor 50 (stage 202010050).
+To restore the level supplied by the installed catalog, use the same command with
+`restore`. Fully close and reopen the game after either change so it requests
+the updated stage table. The backend stores the selection beside its local
+references. The original 3.58 floor has visible base level 60. Individual enemy
+or boss behavior still needs verification in combat.
+
 ### Per-stage enemy levels
 
 Open the [Expedition tab](http://127.0.0.1:17658/expedition) to see each stage's

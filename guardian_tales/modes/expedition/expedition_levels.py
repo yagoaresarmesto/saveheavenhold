@@ -9,11 +9,10 @@ from contextlib import nullcontext
 from functools import lru_cache
 
 from guardian_tales.content.reference import ReferenceData
+from guardian_tales.content.stage_levels import pack_stage_levels
 from guardian_tales.modes.guild.raid_static import (
     atomic_replace,
-    compress,
     decode,
-    digest,
     records,
     source_tables,
 )
@@ -157,26 +156,7 @@ def prepare(body, generation, overrides):
         if overrides
         else tables["stages"][1]
     )
-    revision = max(tables["stages"][2], tables["__checksum__"][2]) + generation
-    if not integer(generation, minimum=1) or revision > 0x7FFFFFFF:
-        raise ValueError("Expedition enemy-level revision exceeds the native integer range")
-    checksum = digest(
-        b"local-expedition-levels-v1\n"
-        + tables["__checksum__"][1].encode()
-        + b"\n"
-        + str(generation).encode()
-        + b"\n"
-        + content.encode()
-    )
-    for name, value in (("stages", content), ("__checksum__", checksum)):
-        at = tables[name][0]
-        lines[at : at + 4] = [
-            name + "\n",
-            value + "\n",
-            str(revision) + "\n",
-            digest(value.encode()) + "\n",
-        ]
-    return compress("".join(lines).encode()), checksum
+    return pack_stage_levels(lines, tables, content, generation, b"local-expedition-levels-v1")
 
 
 def write_levels(references, generation, overrides):

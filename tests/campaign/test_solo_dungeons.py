@@ -9,8 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from guardian_tales.modes import tower_trial
 from guardian_tales.modes.expedition import unexplored
-from guardian_tales.modes.guild.raid_static import compress, digest
+from guardian_tales.modes.guild.raid_static import compress, digest, source_tables
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore, read_json_body
 from guardian_tales.runtime.packet_reader import parse_packet
 from guardian_tales.runtime.protocol import PacketError, encode_packet
@@ -154,6 +155,39 @@ class SoloDungeonTests(unittest.TestCase):
 
     def login(self):
         self.call("/auth/sign-in", {"AuthKind": 0, "AccessToken": "local", "Reconnect": False})
+
+    def test_tower_floor_50_trial_and_restore_renew_only_the_selected_stage(self):
+        target = dict(
+            Id=tower_trial.STAGE_ID, StageNo=50, Event=["Tower"], StandardLevel={"Default": 59}
+        )
+        other = dict(target, Id=202020050, StandardLevel={"KakaoGlobal": 72})
+        self.write_tables({"stages": [target, other], "__checksum__": "stock"})
+        refs = self.store.references
+        original = refs.read_bytes("static_data_get.bin")
+        last_checksum = "stock"
+        last_revision = 1
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                config = tower_trial.configure(refs, enabled)
+                self.assertEqual(config, tower_trial.configure(refs, enabled))
+                packet = self.session.handle(request("/static-data/get", {}))
+                tables = source_tables(packet.body)
+                expected = (
+                    dict(target, StandardLevel={"Default": 59, "KakaoGlobal": 129})
+                    if enabled
+                    else target
+                )
+                self.assertEqual(json.loads(tables["stages"][1]), [expected, other])
+                self.assertGreater(tables["stages"][2], last_revision)
+                last_revision = tables["stages"][2]
+                check = self.call("/static-data/check-update", {"Checksum": last_checksum})
+                self.assertFalse(check["UpToDate"])
+                last_checksum = tables["__checksum__"][1]
+                self.assertEqual(check["Checksum"], last_checksum)
+                self.assertTrue(
+                    self.call("/static-data/check-update", {"Checksum": last_checksum})["UpToDate"]
+                )
+                self.assertEqual(refs.read_bytes("static_data_get.bin"), original)
 
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(
