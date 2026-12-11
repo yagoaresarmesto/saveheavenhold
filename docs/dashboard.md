@@ -91,7 +91,7 @@ Use the Solo Expedition district map to select a gate and browse its stages. Dra
 
 ### Towers
 
-Open **Game modes → Towers**, choose **Normal Tower**, **Heavenhold Tower**, or an element under **Tower of Horizon**, and click a numbered pedestal on the isometric map to inspect its floor. Use the arrows, swipe across the map, or jump straight to any floor with the dropdown. The chest displays the first reward icon and quantity. Select the floor to see all its rewards. Close the game and use **Edit levels for** to select the current floor or every floor in the selected tower. Enter a level from 1 to 180, then use the **Set** button. The **Restore** button shows the original level for one floor or restores each floor to its own level in the whole-tower view. Reopen Guardian Tales to load the change. [Tower enemy levels](reference-data.md#tower-enemy-levels)
+Open **Game modes → Towers**, choose **Normal Tower**, **Heavenhold Tower**, an element under **Tower of Horizon**, or a hero under **Hero Towers**, and click a numbered pedestal on the isometric map to inspect its floor. Use the arrows, swipe across the map, or jump straight to any floor with the dropdown. The chest displays the first reward icon and quantity. Select the floor to see all its rewards. Close the game and use **Edit levels for** to select the current floor or every floor in the selected tower. Enter a level from 1 to 180, then use the **Set** button. The **Restore** button shows the original level for one floor or restores each floor to its own level in the whole-tower view. Reopen Guardian Tales to load the change. [Tower enemy levels](reference-data.md#tower-enemy-levels)
 
 ### Orbital Lift
 

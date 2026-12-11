@@ -110,3 +110,20 @@ def _read_image(path, sheet, mtime_ns, size, frame):
         return frame_png(pixels, frames[frame])
 
     return cached_art(path, ("atlas", sheet, frame), (mtime_ns, size), render)
+
+
+def world_point(transform, transforms, point):
+    """Project a local point through the prefab hierarchy, relative to its root."""
+    while transform.m_Father.path_id:
+        scale, q = transform.m_LocalScale, transform.m_LocalRotation
+        x, y, z = point[0] * scale.x, point[1] * scale.y, point[2] * scale.z
+        # Rotate the scaled vector with the local unit quaternion.
+        a, b, c = 2 * (q.y * z - q.z * y), 2 * (q.z * x - q.x * z), 2 * (q.x * y - q.y * x)
+        p = transform.m_LocalPosition
+        point = (
+            p.x + x + q.w * a + q.y * c - q.z * b,
+            p.y + y + q.w * b + q.z * a - q.x * c,
+            p.z + z + q.w * c + q.x * b - q.y * a,
+        )
+        transform = transforms[transform.m_Father.path_id]
+    return point

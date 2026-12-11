@@ -46,6 +46,29 @@
   text-shadow: 0 1px 2px #170914, 0 0 6px var(--element);
   text-decoration: underline; text-underline-offset: .15em;
 }
+[data-hero-theme="ice"] { --hero-color: #215264; --hero-rune: #80deff; }
+[data-hero-theme="dark"] { --hero-color: #4a2d4d; --hero-rune: #eba3ff; }
+[data-hero-theme="earth"] { --hero-color: #424e31; --hero-rune: #ceeb88; }
+[data-hero-theme="none"] { --hero-color: #374c47; --hero-rune: #8ae8cd; }
+[data-tower^="hero/"] :is(.tower-banner, .floor-preview) {
+  background: linear-gradient(110deg, #15222d, var(--hero-color));
+}
+[data-tower^="hero/"] #board { background: #07080c; }
+[data-tower^="hero/"] #board::before {
+  inset: 0; transform: none;
+  background: var(--hero-scenery) -4% 12% / 27% auto no-repeat,
+    var(--hero-scenery) 106% 100% / 34% auto no-repeat,
+    radial-gradient(ellipse at center, var(--hero-color), transparent 70%);
+  opacity: .6;
+}
+[data-tower^="hero/"] #board::after { background: none; }
+[data-tower^="hero/"] .number-plaque {
+  left: 34%; top: 39%; color: var(--hero-rune);
+  font-family: system-ui, sans-serif; text-shadow: 0 1px 3px #10141d;
+}
+[data-tower^="hero/"] .room-target:is([aria-pressed="true"], :focus-visible, :hover) .number-plaque {
+  color: #fff; background: var(--hero-color); box-shadow: 0 0 5px var(--hero-rune);
+}
 .tower-summary { margin-top: 6px; color: #d7dbe1; font-variant-numeric: tabular-nums; }
 .tower-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 32%); gap: 16px; margin-block: 16px; align-items: start; }
 #scope { display: flex; gap: 4px; background: #101c2c; padding: 4px; border-radius: 7px; margin-bottom: 12px; }

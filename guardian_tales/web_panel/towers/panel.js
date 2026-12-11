@@ -7,6 +7,7 @@ let busy = false;
 
 function art(row) {
   const tower = $("tower").value;
+  if (tower.startsWith("hero/")) return "/heroes/sprites/" + $("tower").selectedOptions[0].dataset.sprite + ".png";
   if (tower.startsWith("horizon/")) return "/elements/" + tower.split("/")[1] + ".png";
   return towerPath() + "/" + (Object.hasOwn(types, row.kind) ? row.kind : "stage") + ".png";
 }
@@ -153,6 +154,16 @@ async function refresh(message = "", warning = false) {
     const latest = await response.json();
     if (!response.ok) throw new Error(latest.error || "Could not load floors.");
     data = latest;
+    const value = $("tower").value;
+    const heroes = $("hero-towers");
+    heroes.replaceChildren(...(data.heroTowers || []).map(hero => {
+      const option = new Option(hero.name, "hero/" + hero.id);
+      option.dataset.sprite = hero.sprite;
+      option.dataset.theme = hero.theme;
+      return option;
+    }));
+    heroes.hidden = !heroes.children.length;
+    $("tower").value = value;
     $("jump").replaceChildren(...data.floors.map(row => new Option(
       "Floor " + row.floor + (row.custom ? " · Lv. " + row.level : ""), row.id)));
     selected = data.floors.find(row => row.id === selected?.id) ||
@@ -212,6 +223,8 @@ $("tower").onchange = () => {
   $("tower-layout").hidden = true;
   const page = $("tower").closest("main");
   page.dataset.tower = $("tower").value;
+  page.dataset.heroTheme = $("tower").selectedOptions[0].dataset.theme || "";
+  if (page.dataset.heroTheme) page.style.setProperty("--hero-scenery", 'url("' + towerPath() + '/scenery.png")');
   if (page.dataset.tower.startsWith("horizon/")) {
     page.style.setProperty("--horizon-spire", 'url("' + towerPath() + '/bg2.png")');
     page.style.setProperty("--horizon-scenery", 'url("' + towerPath() + '/bg1.png")');

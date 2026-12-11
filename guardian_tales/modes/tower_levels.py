@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-floor enemy levels for the Normal, Heavenhold and Horizon Towers, applied to the Global static response."""
+"""Per-floor enemy levels for the installed Towers, applied to the Global static response."""
 
 import json
 from functools import lru_cache
@@ -7,7 +7,7 @@ from functools import lru_cache
 from guardian_tales.content.stage_levels import pack_stage_levels
 from guardian_tales.modes.guild.punchking_static import atomic_write
 from guardian_tales.modes.guild.raid_static import decode, records, source_tables
-from guardian_tales.modes.solo_dungeons import region
+from guardian_tales.modes.solo_dungeons import available, region
 from guardian_tales.runtime.state_lock import StateLock
 from guardian_tales.settlement.village import integer
 
@@ -21,6 +21,15 @@ HORIZON_TOWERS = {
     "water": 23004,
     "earth": 23005,
     "dark": 23006,
+}
+# Published hero chapters, display names, map themes and character atlas frames.
+HERO_TOWERS = {
+    29003: ("AA72", "ice", "summer_android_3"),
+    29001: ("Eunha", "none", "dokkaebi_3"),
+    29004: ("Callie", "dark", "wrestler_3"),
+    29007: ("Arabelle", "dark", "villain_redhood_3"),
+    29005: ("Kamael", "earth", "kamael_3"),
+    29006: ("J", "ice", "mermaid_spy_3"),
 }
 FLOOR_LIMITS = {NORMAL_TOWER: 50, HEAVENHOLD_TOWER: 90}
 # Keep the original file and lock so the floor-50 CLI and web panel share one revision.
@@ -74,7 +83,13 @@ def catalog(body):
 def _floors(stages, tables):
     limits = FLOOR_LIMITS.copy()
     if "tower2" in tables:
-        for entry in json.loads(tables["tower2"][1]).get("ElementalTowers", []):
+        tower_table = json.loads(tables["tower2"][1])
+        for entry in tower_table.get("HeroTowers", []):
+            tower = 29000 + entry["ChapterId"]
+            limit = region(entry.get("TotalFloor"))
+            if tower in HERO_TOWERS and available(entry) and integer(limit, minimum=1):
+                limits[tower] = limit
+        for entry in tower_table.get("ElementalTowers", []):
             tower = 23000 + entry["ChapterId"]
             limit = region(entry.get("TotalFloors"))
             if tower in HORIZON_TOWERS.values() and integer(limit, minimum=1):
@@ -97,6 +112,8 @@ def _floors(stages, tables):
             raise ValueError("Invalid original Tower floor level")
         tile = (region(row.get("Tilemap")) or "").split("_")
         kind_index = 2 if tower in HORIZON_TOWERS.values() else 1
+        if tower in HERO_TOWERS:
+            kind_index = 3
         kind = tile[kind_index] if len(tile) > kind_index and tile[0] == "tower" else "stage"
         rewards = region(row.get("Rewards"))
         drops = [
@@ -145,8 +162,15 @@ def _tower_floors(source, tower):
 def state(refs, *, tower=NORMAL_TOWER):
     pairs, revision = selection(refs)
     overrides = dict(pairs)
-    floors = _tower_floors(refs.read_bytes("static_data_get.bin"), tower)
+    source = refs.read_bytes("static_data_get.bin")
+    floors = _tower_floors(source, tower)
+    installed = {key // 10000 for key in catalog(source)}
     return {
+        "heroTowers": [
+            dict(id=ident, name=name, theme=theme, sprite=sprite)
+            for ident, (name, theme, sprite) in HERO_TOWERS.items()
+            if ident in installed
+        ],
         "floors": [
             dict(row, level=overrides.get(key, row["original"]), custom=key in overrides)
             for key, row in sorted(floors.items())

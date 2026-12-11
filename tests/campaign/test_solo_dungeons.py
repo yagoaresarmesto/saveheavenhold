@@ -383,6 +383,62 @@ class SoloDungeonTests(unittest.TestCase):
         expected[1] = original[1]
         self.assertEqual(served(), expected)
 
+    def test_hero_tower_level_scope_and_served_originals(self):
+        def stage(tower, number, kind="battle"):
+            return dict(
+                Id=tower * 10000 + number,
+                StageNo=number,
+                Event=["Tower"],
+                StandardLevel={"Default": 99 + number},
+                Tilemap={"Default": f"tower_hero_summerandroid_{kind}"},
+                Rewards={"Default": [{"ItemId": 70032, "Amount": 100}]},
+            )
+
+        aa72, eunha = 29003, 29001
+        stages = [
+            stage(aa72, 1),
+            stage(aa72, 2, "boss"),
+            stage(aa72, 3),
+            stage(eunha, 1),
+            stage(29002, 1),
+            stage(29004, 1),
+        ]
+        entries = [
+            {"ChapterId": 3, "TotalFloor": {"Default": 3, "KakaoGlobal": 2}},
+            {"ChapterId": 1, "TotalFloor": 1},
+            {"ChapterId": 2, "TotalFloor": 1, "VersionFrom": {"KakaoGlobal": "v9.99"}},
+            {"ChapterId": 4, "TotalFloor": 1, "IsBlocked": True},
+        ]
+        self.write_tables(
+            {"stages": stages, "tower2": {"HeroTowers": entries}, "__checksum__": "stock"}
+        )
+        refs = self.store.references
+        response = tower_levels.state(refs, tower=aa72)
+        self.assertEqual([r["name"] for r in response["heroTowers"]], ["AA72", "Eunha"])
+        self.assertEqual([r["kind"] for r in response["floors"]], ["battle", "boss"])
+        self.assertEqual(response["floors"][0]["rewards"][0]["amount"], 100)
+        for row in stages[2:]:
+            with self.assertRaises(ValueError):
+                tower_levels.set_level(refs, row["Id"], 180, tower=aa72)
+        tower_levels.apply(refs, dict(stage=stages[3]["Id"], level=123, revision=0), tower=eunha)
+        tower_levels.apply(refs, dict(stage="all", level=180, revision=1), tower=aa72)
+
+        def served():
+            packet = self.session.handle(request("/static-data/get", {}))
+            rows = json.loads(source_tables(packet.body)["stages"][1])
+            return [r["StandardLevel"] for r in rows]
+
+        expected = [row["StandardLevel"].copy() for row in stages]
+        expected[0]["KakaoGlobal"] = expected[1]["KakaoGlobal"] = 179
+        expected[3]["KakaoGlobal"] = 122
+        self.assertEqual(served(), expected)
+        tower_levels.apply(refs, dict(stage=stages[0]["Id"], restore=True, revision=2), tower=aa72)
+        expected[0] = stages[0]["StandardLevel"]
+        self.assertEqual(served(), expected)
+        tower_levels.apply(refs, dict(stage="all", restore=True, revision=3), tower=aa72)
+        expected[1] = stages[1]["StandardLevel"]
+        self.assertEqual(served(), expected)
+
     def test_unexplored_calendar_scoring_shop_and_rank_reward(self):
         self.write_tables(
             {

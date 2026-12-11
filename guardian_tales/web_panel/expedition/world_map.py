@@ -7,7 +7,7 @@ from io import BytesIO
 from threading import Lock
 
 from guardian_tales.panel_common.art_cache import cached_art
-from guardian_tales.panel_common.artwork import Atlas
+from guardian_tales.panel_common.artwork import Atlas, world_point
 
 WORLD = Atlas("ondemand/expedition/worldmap", "expedition_worldmap")
 _lock = Lock()
@@ -25,23 +25,6 @@ def resource(references, *, layout=False):
         return districts if layout else image
 
     return cached_art(path, ("expedition-map", layout), (stat.st_mtime_ns, stat.st_size), render)
-
-
-def _world_point(transform, transforms, point):
-    """Project a local point through the prefab hierarchy, relative to its root."""
-    while transform.m_Father.path_id:
-        scale, q = transform.m_LocalScale, transform.m_LocalRotation
-        x, y, z = point[0] * scale.x, point[1] * scale.y, point[2] * scale.z
-        # Rotate the scaled vector with the local unit quaternion.
-        a, b, c = 2 * (q.y * z - q.z * y), 2 * (q.z * x - q.x * z), 2 * (q.x * y - q.y * x)
-        p = transform.m_LocalPosition
-        point = (
-            p.x + x + q.w * a + q.y * c - q.z * b,
-            p.y + y + q.w * b + q.z * a - q.x * c,
-            p.z + z + q.w * c + q.x * b - q.y * a,
-        )
-        transform = transforms[transform.m_Father.path_id]
-    return point
 
 
 def _paste_sprite(canvas, sprite, corners):
@@ -101,7 +84,7 @@ def _districts_and_visibility(behaviours, objects, by_object, transforms):
         data = obj.read_typetree()
         if "districtSpecId" in data:
             t = by_object[data["m_GameObject"]["m_PathID"]]
-            districts[data["districtSpecId"]] = _world_point(t, transforms, (0, 0, 0))[:2]
+            districts[data["districtSpecId"]] = world_point(t, transforms, (0, 0, 0))[:2]
         if "cloudCurtain" in data:
             # These are the progression fog layers. The editor shows the entire region.
             hidden.add(data["cloudCurtain"]["m_PathID"])
@@ -127,7 +110,7 @@ def _sprite_layers(renderers, by_object, transforms, hidden):
             ancestor = transforms[ancestor.m_Father.path_id]
         if ancestor.m_GameObject.path_id in hidden:
             continue
-        depth = _world_point(transform, transforms, (0, 0, 0))[2]
+        depth = world_point(transform, transforms, (0, 0, 0))[2]
         layers.append(
             (
                 bool(renderer.m_SortingLayerID),
@@ -185,7 +168,7 @@ def _render(path, mtime_ns, size):
         return ((point[0] - left) * density, (top - point[1]) * density)
 
     def project(transform, point):
-        return screen(_world_point(transform, transforms, point))
+        return screen(world_point(transform, transforms, point))
 
     canvas = Image.new("RGB", (width, height), "#bba781")
     atlas = textures["expedition_worldmap"].read().image.convert("RGBA")

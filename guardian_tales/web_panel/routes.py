@@ -45,6 +45,7 @@ from .raid import adapter as raid
 from .tetis import sprites as tetis_sprites
 from .tetis.adapter import TetisChanged, TetisEditor
 from .towers import artwork as tower_art
+from .towers import hero_map
 
 ROOT = Path(__file__).parent
 
@@ -137,6 +138,7 @@ tower_editors = {"heavenhold": tower_levels.HEAVENHOLD_TOWER}
 tower_editors.update(
     {f"horizon/{element}": ident for element, ident in tower_levels.HORIZON_TOWERS.items()}
 )
+tower_editors.update({f"hero/{ident}": ident for ident in tower_levels.HERO_TOWERS})
 for slug, ident in tower_editors.items():
     API[f"/api/towers/{slug}"] = Editor(
         partial(tower_levels.state, tower=ident),
@@ -166,6 +168,14 @@ for mode in MODES:
     for suffix, mime in (("css", CSS), ("js", JS)):
         FILES[f"/{mode.slug}.{suffix}"] = (mode.directory / f"panel.{suffix}", mime)
 MEDIA = {
+    **{
+        f"/towers/hero/{ident}/{name}.png": (
+            partial(hero_map.image, theme=theme, room=name),
+            "image/png",
+        )
+        for ident, (_, theme, _) in tower_levels.HERO_TOWERS.items()
+        for name in (*tower_art.ROOMS, "scenery")
+    },
     **{
         f"/towers/horizon/{element}/{name}.png": (
             partial(
@@ -268,7 +278,8 @@ MEDIA = {
 def media_resource(path):
     reward = re.fullmatch(r"/towers/rewards/([a-zA-Z0-9_-]{1,100})\.png", path)
     if reward:
-        return partial(ITEM_ICONS.read, frame=reward[1]), "image/png"
+        atlas = UI if reward[1] == "ic_drone_controller_2" else ITEM_ICONS
+        return partial(atlas.read, frame=reward[1]), "image/png"
     hero = re.fullmatch(r"/heroes/sprites/([a-zA-Z0-9_.-]{1,100})\.png", path)
     if hero:
         return partial(CHARACTERS.read, frame=hero[1]), "image/png"
