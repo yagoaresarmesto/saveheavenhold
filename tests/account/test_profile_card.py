@@ -101,6 +101,75 @@ class ProfileCardTests(unittest.TestCase):
         self.assertEqual(self.db.total_changes, changes)
         self.assert_rejected_without_writes({"UserId": ident + 1}, SUMMARY)
 
+    def test_local_master_profile_uses_roster_avatar_without_player_data_or_writes(self):
+        profile = self.install_import()
+        owner = {"UserId": profile["User"]["Id"]}
+        profile["GuildMember"] = dict(owner, GuildId=7, Type=1, UserRecords={"ScarecrowFire": 70})
+        profile["User"]["Options"]["PlayerOnly"] = True
+        profile["UserRecord"]["ArenaTrophy"] = 1930
+        profile["UserStickerPacks"] = [5]
+        self.save(profile)
+        with self.db:
+            self.db.execute(
+                "CREATE TABLE profile_sticker_state(id INTEGER, board INTEGER, stickers TEXT)"
+            )
+            self.db.execute("INSERT INTO profile_sticker_state VALUES(1, 3, '[{}]')")
+        self.login()
+        self.db.execute("PRAGMA query_only=ON")
+        before = self.db.total_changes
+        view = self.call({}, "/guild/get-my-guild")
+        master = view["GuildMembers"][1]
+        target = {"UserId": master["UserId"]}
+        reply = self.call(target)
+        card = reply["UserProfileCard"]
+        summary = self.call(target, SUMMARY)["UserSummary"]
+        user = card["User"]
+        self.assertEqual(summary["User"], user)
+        self.assertEqual(user["Id"], master["UserId"])
+        self.assertEqual(user["Name"], master["Name"])
+        self.assertEqual(card["Avatar"], master["Avatar"])
+        (hero,) = user["Characters"]
+        self.assertEqual(hero["CharacterId"], master["Avatar"]["CharacterId"])
+        self.assertEqual(hero["Id"], user["RepresentativeCharacterId"])
+        self.assertEqual(user["Party"]["Characters"], [hero["Id"]])
+        self.assertNotIn("PlayerOnly", user["Options"])
+        for field in ("ItemWeapons", "ItemMiscs", "ItemStackables"):
+            self.assertEqual(user[field], [])
+        for info in (card, summary):
+            self.assertEqual(info["GuildName"], view["Guild"]["Name"])
+            self.assertEqual(info["Scarecrow"], [0] * 6)
+        self.assertEqual((card["ArenaTrophy"], summary["Trophy"]), (0, 0))
+        self.assertIsNone(card["SelectedBoard"])
+        self.assertEqual(card["AttachedStickers"], [])
+        self.assertEqual(reply["UserStickerPacks"], [])
+        own = self.call(owner)
+        self.assertEqual(own["UserProfileCard"]["User"], profile["User"])
+        self.assertEqual(own["UserProfileCard"]["SelectedBoard"], 3)
+        self.assertEqual(own["UserStickerPacks"], [5])
+        self.assertEqual(self.call(owner, SUMMARY)["UserSummary"]["Scarecrow"][1], 70)
+        self.assertEqual(self.db.total_changes, before)
+
+    def test_display_profile_follows_roster_id_and_disappears_with_placeholder(self):
+        profile = self.install_import()
+        profile["User"]["Id"] = 0x7FFFFFFF
+        profile["GuildMember"] = {"UserId": 0x7FFFFFFF, "GuildId": 7, "Type": 7}
+        self.save(profile)
+        self.login()
+        master = self.call({}, "/guild/get-my-guild")["GuildMembers"][1]
+        target = {"UserId": master["UserId"]}
+        self.assertNotEqual(target["UserId"], profile["User"]["Id"])
+        self.assertEqual(self.call(target)["UserProfileCard"]["User"]["Id"], target["UserId"])
+        for route in (ROUTE, SUMMARY):
+            self.assert_rejected_without_writes({"UserId": 9401}, route)
+            self.assert_rejected_without_writes(dict(target, Extra=True), route)
+        for role in (10, -5, None):
+            profile["GuildMember"] = (
+                {"UserId": 0x7FFFFFFF, "GuildId": 7, "Type": role} if role else None
+            )
+            self.save(profile)
+            for route in (ROUTE, SUMMARY):
+                self.assert_rejected_without_writes(target, route)
+
     def test_fresh_account_read_has_native_payloads_without_any_saved_changes(self):
         self.login()
         before = list(self.db.iterdump())
