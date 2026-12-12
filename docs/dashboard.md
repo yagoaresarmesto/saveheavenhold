@@ -41,6 +41,12 @@ Custom relics are marked in the web panel and travel with the exported account d
 
 Exclusive weapons show the linked hero’s portrait. The book ribbon reports weapon knowledge and collection completion. The engraving ribbon shows the current bonus, with a rainbow star when it reaches its maximum. In the 3.57.0 EU catalog, a base level of 100 and five limit breaks bring shields and accessories to 115. With eligible engraving, a 5★ weapon reaches 130 and a 6★ weapon reaches 150.
 
+### Card
+
+**Inventory → Card** shows the available cards in your installed catalog. Search by card name, equipped hero or item ID. Filter by bonus or choose **Owned**, **Equipped** or **Missing**. An **E** marks equipped cards. Select one to see its bonus and hero.
+
+Missing cards appear in grayscale with a **+**. Select one and confirm **Add card** to add it unequipped. **Add all missing** includes every missing card, even outside the current filters. Both actions require the backend to be stopped. They preserve existing equipment, skip hidden and unreleased entries and reject duplicate grants. The game’s collection book reads new cards during its usual inventory sync.
+
 ### Merch
 
 The star count shows the current evolution. Merch with an original grade of 1★, 2★ or 3★ keeps its silver, blue or copper stars and matching band through every evolution.

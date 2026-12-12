@@ -27,17 +27,25 @@ def _lookup(data, hashes):
         return labels
 
 
-def english_labels(references, catalog_hash, keys):
+def english_labels(references, catalog_hash, keys, *, installed_fallback=False):
     path = references.directory / f"andras-trial-strings-{catalog_hash}.bin"
     if not path.is_file():
         path = references.directory / "strings-bin-enUS"
-    if not path.is_file():
-        return {}
     try:
         wanted = {binary_name_hash(key): key for key in keys}
         if not wanted:
             return {}
-        labels = _lookup(path.read_bytes(), frozenset(wanted))
+        if path.is_file():
+            data = path.read_bytes()
+        elif installed_fallback:
+            # Some packs include the client resource without a decoded reference table.
+            from guardian_tales.content.dump_codec import decrypt
+
+            source = references.directory.parent / "resources/files/static_data/strings-bin-enUS"
+            _, data = decrypt(source.read_bytes())
+        else:
+            return {}
+        labels = _lookup(data, frozenset(wanted))
         return {wanted[key]: label for key, label in labels.items()}
     except (OSError, ValueError):
         return {}

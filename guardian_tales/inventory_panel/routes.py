@@ -9,6 +9,7 @@ from guardian_tales.panel_common.views import CSS, JS, render_layout
 STATIC = Path(__file__).parent / "static"
 TITLES = {
     "equipment": "Equipment inventory",
+    "card": "Card",
     "relics": "Relics",
     "merch": "Merch",
     "heroes": "Heroes",

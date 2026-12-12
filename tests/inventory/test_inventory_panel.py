@@ -84,6 +84,14 @@ def prepare_inventory(root):
             dict(Id=1, Name="test_ticket", Type="ticket", MaxCount=10),
             dict(Id=300, Name="test_jewel", Type="jewel"),
             dict(Id=2, Name="test_card", Type="card"),
+            dict(
+                Id=40001, Name="orb_old_man", Type="orb", StaticOptions=[dict(OptionId=7, Level=6)]
+            ),
+            dict(Id=40002, Name="orb_runner", Type="orb"),
+            dict(Id=40003, Name="orb_hidden", Type="orb", SortingNumber=-1),
+            dict(Id=40004, Name="orb_future", Type="orb", VersionFrom={"KakaoGlobal": "v999.0"}),
+            dict(Id=40005, Name="orb_pupil", Type="orb"),
+            dict(Id=40006, Name="orb_boat", Type="orb"),
             dict(Id=6, Name="exp_hammer_1_rare", Type="enhancehammer", Level=19, Rarity=1),
             dict(Id=7, Name="limitbreak_hammer_legend", Type="limitbreakhammer", Rarity=3),
             dict(
@@ -403,6 +411,27 @@ class InventoryStartupTests(unittest.TestCase):
             preferred.unlink()
             self.assertEqual(lookup(["weapon"]), {"weapon": "Bow"})
 
+    def test_inventory_card_and_hero_names_from_installed_resource(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        refs = ReferenceData(root / "reference")
+        source = root / "resources/files/static_data/strings-bin-enUS"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"resource")
+        specs = {42: dict(Id=42, Type="orb", Name="orb_example")}
+        keys = {"orb_example": 101, "name_example": 102}
+        table = base64.b64decode(pack_rows([(1, 101, b"Example Card"), (2, 102, b"Hero")]))
+        with (
+            patch.object(panel_labels, "binary_name_hash", side_effect=keys.__getitem__),
+            patch("guardian_tales.content.dump_codec.decrypt", return_value=(1, table)) as decode,
+        ):
+            self.assertEqual(
+                english_inventory_names(refs, specs, "abc", {31: "name_example"}),
+                ({42: "Example Card"}, {31: "Hero"}),
+            )
+            decode.assert_called_once_with(b"resource")
+            decode.side_effect = ValueError("Invalid resource")
+            self.assertEqual(english_inventory_names(refs, specs, "abc", {}), ({}, {}))
+
     def test_native_english_cache_resolves_weapon_and_hero_and_prefers_exact_binding(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         refs = ReferenceData(root)
@@ -616,6 +645,7 @@ class InventoryPanelTests(unittest.TestCase):
 
         for section in (
             "equipment",
+            "card",
             "relics",
             "merch",
             "heroes",
@@ -643,6 +673,53 @@ class InventoryPanelTests(unittest.TestCase):
         self.assertTrue(self.call("/equipment-options.js"))
         self.assertTrue(self.call("/equipment-add.js"))
         self.assertTrue(self.call("/catalog-picker.js"))
+
+    def test_card_collection_and_versioned_single_and_bulk_grants(self):
+        profile = self.seed_wallet()
+        original = profile["User"]
+        original["Characters"] = [dict(CharacterId=4, Orb1=0, Orb2=21)]
+        original["ItemMiscs"].append(dict(Id=21, ItemId=40001, Amount=1))
+        original["ItemIdCounter"] = 21
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db, db:
+            db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+        api = "/api/game/card"
+        with StateLock(self.root):
+            listing = self.call(api)
+            self.assertFalse(listing["writable"])
+            payload = dict(version=listing["version"], specs=[40002])
+            with self.assertRaises(HTTPError) as locked:
+                self.call(api + "/add", payload)
+            self.assertEqual(locked.exception.code, 423)
+            locked.exception.close()
+        cards = listing["cards"]
+        self.assertEqual([c["spec"] for c in cards], [40001, 40002, 40005, 40006])
+        self.assertEqual([c["owned"] for c in cards], [True, False, False, False])
+        self.assertEqual(cards[0]["hero"], 4)
+        self.assertEqual(cards[0]["bonuses"], [dict(name="HP", value="+6%")])
+        for specs in ([], [True], [2], [40001], [40003], [40004], [40002, 40002], [40002, 40005]):
+            with self.subTest(specs=specs), self.assertRaises(HTTPError) as invalid:
+                self.call(api + "/add", dict(payload, specs=specs))
+            self.assertEqual(invalid.exception.code, 400)
+            invalid.exception.close()
+        single = self.call(api + "/add", payload)
+        self.assertEqual(single["added"], 1)
+        with self.assertRaises(HTTPError) as stale:
+            self.call(api + "/add", dict(payload, specs=[40005]))
+        self.assertEqual(stale.exception.code, 409)
+        stale.exception.close()
+        bulk = dict(version=single["version"], specs=[40005, 40006])
+        self.assertEqual(self.call(api + "/add", bulk)["added"], 2)
+        self.assertTrue(all(c["owned"] for c in self.call(api)["cards"]))
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db:
+            user = json.loads(db.execute("SELECT profile FROM local_account").fetchone()[0])["User"]
+        self.assertEqual(user["Characters"], original["Characters"])
+        self.assertEqual(user["Assets"], original["Assets"])
+        self.assertEqual(user["ItemMiscs"][:-3], original["ItemMiscs"])
+        self.assertEqual(
+            [(i["Id"], i["ItemId"], i["Amount"]) for i in user["ItemMiscs"][-3:]],
+            [(22, 40002, 1), (23, 40005, 1), (24, 40006, 1)],
+        )
+        self.assertEqual((user["ItemIdCounter"], user["Cas"]), (24, original["Cas"] + 2))
 
     def test_merch_lists_each_owned_copy_with_its_own_level_and_holder(self):
         api = "/api/game/merch"

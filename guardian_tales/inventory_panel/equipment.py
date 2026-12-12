@@ -45,7 +45,11 @@ TYPE_ICONS = {
 def english_inventory_names(references, specs, catalog_hash, hero_name_keys):
     names = {}
     for spec in specs.values():
-        if spec.get("Type") in CONSUMABLES or spec.get("Type") in HAMMERS:
+        if (
+            spec.get("Type") in CONSUMABLES
+            or spec.get("Type") in HAMMERS
+            or spec.get("Type") == "orb"
+        ):
             name = spec.get("Name")
         elif spec.get("WeaponType") or spec.get("Type") in ("relic", "merch"):
             name = spec.get("NameWithoutRarity")
@@ -54,7 +58,10 @@ def english_inventory_names(references, specs, catalog_hash, hero_name_keys):
         if name:
             names[spec["Id"]] = name
     strings = english_labels(
-        references, catalog_hash, set(names.values()) | set(hero_name_keys.values())
+        references,
+        catalog_hash,
+        set(names.values()) | set(hero_name_keys.values()),
+        installed_fallback=True,
     )
     return (
         {ident: strings[key] for ident, key in names.items() if key in strings},

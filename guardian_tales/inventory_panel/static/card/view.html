@@ -1,0 +1,43 @@
+  <main>
+    <div class="title-row"><h1>Inventory</h1><span class="temporary">Game save · server.sqlite3</span></div>
+    <p id="access" class="save-access" role="status" hidden>To add cards, close Guardian Tales and stop the game backend from the standalone dashboard.</p>
+    <p id="message" role="status" hidden></p>
+    <div class="workspace">
+      <section class="inspector" aria-labelledby="details-title">
+        <header class="section-bar"><h2 id="details-title">Card details</h2><span id="copy-id"></span></header>
+        <p id="placeholder">Loading cards…</p>
+        <div id="detail" hidden>
+          <div class="item-identity">
+            <div id="portrait"></div>
+            <div><span id="state"></span><h3 id="name"></h3></div>
+          </div>
+          <div id="bonuses"></div>
+          <div id="holder" hidden></div>
+          <footer class="inspector-actions" id="actions" hidden>
+            <button type="button" class="apply-button" id="add" aria-describedby="name access" disabled>Add card</button>
+          </footer>
+        </div>
+      </section>
+      <section class="collection" aria-labelledby="collection-heading">
+        <header class="collection-bar">
+          <h2 id="collection-heading">Cards</h2>
+          <span id="progress"></span>
+          <button type="button" id="all-missing" class="open-item-catalog" aria-describedby="access" disabled>Add all missing</button>
+        </header>
+        <div class="rack">
+          <div class="tools">
+            <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search by card, hero or ID" placeholder="Search by card, hero or ID"></label>
+            <label class="sort">Bonus <select id="bonus"><option value="">All bonuses</option></select></label>
+          </div>
+          <div id="filters" role="group" aria-label="Card status">
+            <button type="button" data-filter="all" aria-pressed="true">All <span></span></button>
+            <button type="button" data-filter="owned" aria-pressed="false">Owned <span></span></button>
+            <button type="button" data-filter="equipped" aria-pressed="false">Equipped <span></span></button>
+            <button type="button" data-filter="missing" aria-pressed="false">Missing <span></span></button>
+          </div>
+          <div id="cards" role="group" aria-label="Card collection"></div>
+          <p id="empty" hidden></p>
+        </div>
+      </section>
+    </div>
+  </main>
