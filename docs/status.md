@@ -4,6 +4,18 @@ Status recorded on **2026-11-23**. The public source tree reorganizes the workin
 prototype; preserved game data is distributed separately as versioned Release
 attachments. Test results and original-client observations have different scopes.
 
+## Guild Information on imported accounts
+
+The Android 3.58.0 backend recorded a rejected `/guild/get-guild-profile-card`
+request when opening Guild Information. Imported accounts now use the same
+read-only handlers as local accounts for the guild profile card, guild name
+and online member list. These reads use the saved membership from any screen
+requesting it. Only the local member is available. The backend has no
+directory of other guilds or remote players.
+
+Protocol tests cover login, reconnect, matching guild identity and reads with
+SQLite writes disabled. Rendering in the Android client still needs confirmation.
+
 ## Guild Castle entry
 
 The Android 3.57.0 EU client requested `/guild-castle/enter` when opening the

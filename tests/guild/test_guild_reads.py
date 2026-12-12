@@ -87,6 +87,39 @@ class GuildReadTests(unittest.TestCase):
                     self.call(bad, route)
         self.assertEqual(self.db.total_changes, before)
 
+    def test_imported_guild_information_reads_after_login_and_reconnect(self):
+        snapshot = synthetic_snapshot()
+        profile = snapshot["profile"]
+        user_id = profile["User"]["Id"]
+        profile["GuildMember"] = {"GuildId": 7, "UserId": user_id}
+        with self.db:
+            self.db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+            self.db.execute(
+                "INSERT INTO imported_account VALUES(1,?,?,?,?)",
+                ("0" * 64, "synthetic", json.dumps(snapshot["startup_reads"]), "{}"),
+            )
+        for reconnect in (False, True):
+            self.session = BootstrapSession(self.store)
+            self.login(reconnect)
+            self.db.execute("PRAGMA query_only=ON")
+            before = self.db.total_changes
+            guild = self.call(route=OWN_GUILD)["Guild"]
+            target = {"GuildId": guild["Id"]}
+            card = self.call(target, guild_menu.GUILD_CARD)["GuildProfileCard"]
+            self.assertEqual(card["Guild"], guild)
+            self.assertEqual(self.call(target, guild_menu.GUILD_NAME), {"GuildName": guild["Name"]})
+            self.assertEqual(
+                self.call(route=guild_menu.GUILD_ONLINE, native_empty=True),
+                {"OnlineUserIds": [user_id]},
+            )
+            for route in (guild_menu.GUILD_CARD, guild_menu.GUILD_NAME):
+                with self.assertRaises(PacketError):
+                    self.call({"GuildId": 8}, route)
+            with self.assertRaises(PacketError):
+                self.call(target, guild_menu.GUILD_ONLINE)
+            self.assertEqual(self.db.total_changes, before)
+            self.db.execute("PRAGMA query_only=OFF")
+
     def test_evolution_stone_request_persists_with_catalog_limits_and_cooldown(self):
         create, listing = guild_requests.ROUTES
         body = {"itemId": 80001, "amount": 10}
