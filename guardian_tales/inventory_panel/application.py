@@ -12,6 +12,7 @@ from guardian_tales.modes.guild.raid_static import decode, records
 from .account_details import AccountEditor
 from .cards import CardInventory
 from .catalog import InventoryCatalog
+from .costumes import CostumeInventory
 from .equipment_grants import EquipmentGrants
 from .equipment_options import EquipmentOptionEditor
 from .hero_grants import HeroGrants
@@ -49,6 +50,7 @@ class InventoryApplication:
                 native_specs,
             )
         self.cards = CardInventory(database, self.catalog, tables)
+        self.costumes = CostumeInventory(database, self.catalog)
         self.mastery = MasteryEditor(database, references)
         self.heroes = HeroEditor(database, self.catalog, tables, body)
         self.hero_grants = HeroGrants(self.heroes)
@@ -65,6 +67,7 @@ class InventoryApplication:
             "/api/inventory": self.preview_listing,
             "/api/game/account": self.account_editor.info,
             "/api/game/card": self.cards.info,
+            "/api/game/costume": self.costumes.info,
             "/api/game/consumables": self.consumables.info,
             "/api/game/equipment": self.equipment.info,
             "/api/game/equipment/catalog": self.equipment_grants.info,
@@ -82,6 +85,7 @@ class InventoryApplication:
             "/api/lock": self.preview_change,
             "/api/game/account": self.account_editor.write,
             "/api/game/card/add": self.cards.write,
+            "/api/game/costume/add": self.costumes.write,
             "/api/game/consumables": self.consumables.write,
             "/api/game/equipment": self.equipment.request,
             "/api/game/equipment/add": self.equipment_grants.write,

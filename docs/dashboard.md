@@ -47,6 +47,12 @@ Exclusive weapons show the linked hero’s portrait. The book ribbon reports wea
 
 Missing cards appear in grayscale with a **+**. Select one and confirm **Add card** to add it unequipped. **Add all missing** includes every missing card, even outside the current filters. Both actions require the backend to be stopped. They preserve existing equipment, skip hidden and unreleased entries and reject duplicate grants. The game’s collection book reads new cards during its usual inventory sync.
 
+### Costume
+
+Open **Inventory → Costume** and choose **Hero Costume**, **Equipment Costume** or **Super Costume** (illustration costumes). The category selector shows owned and total counts. Search by name, hero, equipment type or catalog ID. Select a costume to see compatible heroes or the equipment type and, for an equipped costume, the current wearer.
+
+Use **Missing** to find grayscale entries marked **+**. With the game backend stopped, confirm **Add costume** for one outfit or **Add all missing** for the selected category, including entries outside the current search and filters. New costumes are unequipped. The collection book checks the installed client version when determining which items and sets are available.
+
 ### Merch
 
 The star count shows the current evolution. Merch with an original grade of 1★, 2★ or 3★ keeps its silver, blue or copper stars and matching band through every evolution.

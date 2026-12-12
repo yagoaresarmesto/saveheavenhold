@@ -13,6 +13,10 @@ from .stack_quantities import CONSUMABLES, HAMMERS
 TYPE_ICONS = {
     "all": "ic_filter_00",
     "inventory": "ic_inventory_00",
+    "costume": "ic_wp_costume_00",
+    "equipcostume": "ic_wp_costume_wp_00",
+    "supercostume": "ic_wp_special_costume_00",
+    "costume-pattern": "pattern_slot_costume_00",
     "equipment": "ic_equip_wp_00",
     "onehandsword": "ic_wp_sword1_00",
     "twohandsword": "ic_wp_sword2_00",
@@ -48,7 +52,7 @@ def english_inventory_names(references, specs, catalog_hash, hero_name_keys):
         if (
             spec.get("Type") in CONSUMABLES
             or spec.get("Type") in HAMMERS
-            or spec.get("Type") == "orb"
+            or spec.get("Type") in ("orb", "costume", "equipcostume", "supercostume")
         ):
             name = spec.get("Name")
         elif spec.get("WeaponType") or spec.get("Type") in ("relic", "merch"):

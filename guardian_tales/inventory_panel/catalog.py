@@ -19,6 +19,7 @@ NAMES = {
     PIN_ID: "Rustic but Precious Pin",
 }
 ICONS = Atlas("spritesheets/items", "items")
+CHARACTERS = Atlas("spritesheets/heroes", "characters")
 
 
 @lru_cache(maxsize=512)
@@ -60,10 +61,13 @@ class InventoryCatalog:
         self.has_icons = ICONS.available(references) or UI.available(references)
 
     def icon(self, ident):
-        sprite = self.specs.get(ident, {}).get("SpriteName")
+        spec = self.specs.get(ident, {})
+        sprite = spec.get("SpriteName")
         frame = sprite.get("default") if isinstance(sprite, dict) else None
         if not frame:
             raise FileNotFoundError
+        if spec.get("Type") in ("costume", "supercostume"):
+            return inventory_icon(CHARACTERS.read(self.refs, frame=frame))
         try:
             png = ICONS.read(self.refs, frame=frame)
         except FileNotFoundError:

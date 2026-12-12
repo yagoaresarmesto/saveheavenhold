@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from guardian_tales.accounts.snapshots import CLIENT, preserved_read
+from guardian_tales.accounts.snapshots import preserved_read
 from guardian_tales.campaigns.story_quests import save_profile
 from guardian_tales.content.release import available_in_client
 from guardian_tales.modes.guild.raid_static import source_tables
@@ -30,7 +30,6 @@ ALL, NEW, CHECK, ITEMS, SET, SETS, MASTERY, HERO = (
 READS = (ALL, NEW, CHECK)
 ROUTES = (*READS, ITEMS, SET, SETS, MASTERY, HERO)
 PENDING = ("NewItems", "NewCustomCollections", "NewItemMastery")
-VERSION = tuple(map(int, CLIENT["version"].split(".")))
 # Numeric values of CollectibleItemType in the matching Android metadata.
 KINDS = {
     1: "OnehandSword",
@@ -63,7 +62,7 @@ def create_tables(db):
 
 
 @lru_cache(maxsize=2)
-def catalog(path, version, today):
+def catalog(path, mtime_ns, today, client_version):
     tables = source_tables(path.read_bytes())
     if not {"items", "knowledgecollection", "constants", "weaponenhance"} <= tables.keys():
         return None
@@ -75,13 +74,17 @@ def catalog(path, version, today):
     specs = {}
     for spec in json.loads(tables["items"][1]):
         kind = names.get(spec.get("WeaponType", spec["Type"]).lower())
-        if kind and spec.get("SortingNumber") != -1 and available_in_client(spec, VERSION, today):
+        if (
+            kind
+            and spec.get("SortingNumber") != -1
+            and available_in_client(spec, client_version, today)
+        ):
             eligible = not (spec.get("Limited") or spec.get("IsSpecial"))
             specs[spec["Id"]] = (kind, spec.get("Rarity", 0), eligible)
     sets = {
         row["Id"]: row
         for row in knowledge["Collection"]
-        if available_in_client(row, VERSION, today)
+        if available_in_client(row, client_version, today)
     }
     return (
         specs,
@@ -99,7 +102,8 @@ def selected_rules(account):
     if not path.is_file():
         return None
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    return catalog(path, path.stat().st_mtime_ns, today)
+    version = tuple(map(int, account.references.client["version"].split(".")))
+    return catalog(path, path.stat().st_mtime_ns, today, version)
 
 
 def sync(book, user, rules):

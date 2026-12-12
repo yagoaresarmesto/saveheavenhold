@@ -88,6 +88,14 @@ def prepare_inventory(root):
                 Id=40001, Name="orb_old_man", Type="orb", StaticOptions=[dict(OptionId=7, Level=6)]
             ),
             dict(Id=40002, Name="orb_runner", Type="orb"),
+            dict(Id=10001, Name="blue_knight", Type="costume", TargetCharacterIds=[1, 2]),
+            dict(Id=10002, Name="student", Type="costume", TargetCharacterIds=[1, 2]),
+            dict(Id=10003, Name="hidden", Type="costume", SortingNumber=-1),
+            dict(Id=10004, Name="future", Type="costume", VersionFrom={"KakaoGlobal": "v999.0"}),
+            dict(Id=130001, Name="mecha", Type="equipcostume", TargetWeaponType="onehandsword"),
+            dict(Id=130002, Name="pencil", Type="equipcostume", TargetWeaponType="staff"),
+            dict(Id=170001, Name="gale", Type="supercostume", TargetCharacterIds=[1]),
+            dict(Id=170002, Name="queen", Type="supercostume", TargetCharacterIds=[2]),
             dict(Id=40003, Name="orb_hidden", Type="orb", SortingNumber=-1),
             dict(Id=40004, Name="orb_future", Type="orb", VersionFrom={"KakaoGlobal": "v999.0"}),
             dict(Id=40005, Name="orb_pupil", Type="orb"),
@@ -646,6 +654,7 @@ class InventoryPanelTests(unittest.TestCase):
         for section in (
             "equipment",
             "card",
+            "costume",
             "relics",
             "merch",
             "heroes",
@@ -720,6 +729,58 @@ class InventoryPanelTests(unittest.TestCase):
             [(22, 40002, 1), (23, 40005, 1), (24, 40006, 1)],
         )
         self.assertEqual((user["ItemIdCounter"], user["Cas"]), (24, original["Cas"] + 2))
+
+    def test_costumes_match_slot_copies_and_grant_only_one_category(self):
+        profile = self.seed_wallet()
+        original = profile["User"]
+        original["Characters"] = [
+            dict(CharacterId=1, Costume=21, EquipCostumes={"1": 22}),
+            dict(CharacterId=2, Costume=23, EquipCostumes=None),
+        ]
+        for copy, spec in enumerate((10001, 130001, 170002), 21):
+            original["ItemMiscs"].append(dict(Id=copy, ItemId=spec, Amount=1))
+        original["ItemIdCounter"] = 23
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db, db:
+            db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+        api = "/api/game/costume"
+        listing = self.call(api)
+        items = {row["spec"]: row for row in listing["costumes"]}
+        self.assertEqual(set(items), {10001, 10002, 130001, 130002, 170001, 170002})
+        self.assertEqual(
+            {i: r["hero"] for i, r in items.items() if r["owned"]}, {10001: 1, 130001: 1, 170002: 2}
+        )
+        self.assertEqual(items[130001]["targets"], ["One-Handed Sword"])
+        self.assertEqual(len(items[10001]["targets"]), 2)
+        self.assertEqual(items[170001]["kind"], "supercostume")
+        version = listing["version"]
+        for specs in ([40001], [10003], [10004], [10001], [10002, 130002], [170001, 170001]):
+            with self.subTest(specs=specs), self.assertRaises(HTTPError) as invalid:
+                self.call(api + "/add", dict(version=version, specs=specs))
+            self.assertEqual(invalid.exception.code, 400)
+            invalid.exception.close()
+        for spec in (10002, 130002, 170001):
+            result = self.call(api + "/add", dict(version=version, specs=[spec]))
+            self.assertEqual(result["added"], 1)
+            version = result["version"]
+        self.assertTrue(all(c["owned"] for c in self.call(api)["costumes"]))
+        with closing(sqlite3.connect(self.root / "server.sqlite3")) as db:
+            user = json.loads(db.execute("SELECT profile FROM local_account").fetchone()[0])["User"]
+        self.assertEqual(user["Characters"], original["Characters"])
+        self.assertEqual(user["ItemMiscs"][:-3], original["ItemMiscs"])
+        self.assertEqual([r["ItemId"] for r in user["ItemMiscs"][-3:]], [10002, 130002, 170001])
+
+    def test_costume_bulk_preserves_missing_outfits_in_other_categories(self):
+        self.seed_wallet()
+        api = "/api/game/costume"
+        listing = self.call(api)
+        payload = dict(version=listing["version"], specs=[10001, 10002])
+        self.assertEqual(self.call(api + "/add", payload)["added"], 2)
+        updated = self.call(api)
+        self.assertEqual([i["spec"] for i in updated["costumes"] if i["owned"]], payload["specs"])
+        with self.assertRaises(HTTPError) as stale:
+            self.call(api + "/add", dict(payload, specs=[170001]))
+        self.assertEqual(stale.exception.code, 409)
+        stale.exception.close()
 
     def test_merch_lists_each_owned_copy_with_its_own_level_and_holder(self):
         api = "/api/game/merch"

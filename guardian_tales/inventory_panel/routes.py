@@ -10,6 +10,7 @@ STATIC = Path(__file__).parent / "static"
 TITLES = {
     "equipment": "Equipment inventory",
     "card": "Card",
+    "costume": "Costume",
     "relics": "Relics",
     "merch": "Merch",
     "heroes": "Heroes",
@@ -22,6 +23,7 @@ PAGES.update({"/": "equipment", "/equipment/preview": "equipment"})
 FILES = {
     "/equipment.css": (STATIC / "shared/inventory.css", CSS),
     "/inventory-dom.js": (STATIC / "shared/inventory-dom.js", JS),
+    "/collectibles.js": (STATIC / "shared/collectibles.js", JS),
     "/quantity-editor.js": (STATIC / "shared/quantity-editor.js", JS),
     "/equipment-options.js": (STATIC / "equipment/options.js", JS),
     "/equipment-add.js": (STATIC / "equipment/add.js", JS),

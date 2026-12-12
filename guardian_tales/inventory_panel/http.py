@@ -101,7 +101,7 @@ class InventoryHandler(LocalPanelHandler):
         try:
             max_body = (
                 32768
-                if self.path.startswith("/api/game/mastery")
+                if self.path.startswith("/api/game/mastery") or self.path == "/api/game/costume/add"
                 else (4096 if self.path.startswith("/api/game/") else 512)
             )
             if re.fullmatch(

@@ -3,15 +3,55 @@
 
 import json
 import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from guardian_tales.accounts.snapshots import preserved_read
+from guardian_tales.content.reference import ReferenceData
 from guardian_tales.inventory.items import inventory_item
 from guardian_tales.rewards import equipment_book as book
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore
 from guardian_tales.runtime.protocol import PacketError
 from tests.account.test_snapshots import request
+
+
+class InstalledBookTests(unittest.TestCase):
+    def test_costumes_follow_installed_version_even_with_the_same_static_tables(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        refs = ReferenceData(root / "reference")
+        refs.directory.mkdir()
+        (refs.directory / "static_data_get.bin").write_bytes(b"items")
+        account = SimpleNamespace(references=refs)
+        gate = {"KakaoGlobal": "v3.58"}
+        tables = {
+            "items": [
+                dict(Id=10667, Type="costume", VersionFrom=gate),
+                dict(Id=130293, Type="equipcostume", VersionFrom=gate),
+            ],
+            "knowledgecollection": {
+                "Collection": [dict(Id=1, VersionFrom=gate)],
+                "ItemMastery": {},
+            },
+            "constants": {
+                "CollectionRegisterItemReward": 1,
+                "CollectionRegisterItemRewardAmountByRank": [],
+            },
+            "weaponenhance": {"LevelExps": []},
+        }
+        encoded = {k: (None, json.dumps(v)) for k, v in tables.items()}
+        with patch.object(book, "source_tables", return_value=encoded):
+            self.assertEqual(book.selected_rules(account)[:2], ({}, {}))
+            (root / "content-manifest.json").write_text(
+                json.dumps({"client": {"version": "3.58.0"}})
+            )
+            account.references = ReferenceData(refs.directory)
+            items, sets = book.selected_rules(account)[:2]
+        self.assertEqual(items[10667][0], "HeroCostume")
+        self.assertEqual(items[130293][0], "EquipCostume")
+        self.assertIn(1, sets)
 
 
 class EquipmentBookTests(unittest.TestCase):
