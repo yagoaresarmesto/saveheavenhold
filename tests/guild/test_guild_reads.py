@@ -91,7 +91,7 @@ class GuildReadTests(unittest.TestCase):
         snapshot = synthetic_snapshot()
         profile = snapshot["profile"]
         user_id = profile["User"]["Id"]
-        profile["GuildMember"] = {"GuildId": 7, "UserId": user_id}
+        profile["GuildMember"] = {"GuildId": 7, "UserId": user_id, "Type": 1, "Name": "Member"}
         with self.db:
             self.db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
             self.db.execute(
@@ -103,7 +103,17 @@ class GuildReadTests(unittest.TestCase):
             self.login(reconnect)
             self.db.execute("PRAGMA query_only=ON")
             before = self.db.total_changes
-            guild = self.call(route=OWN_GUILD)["Guild"]
+            view = self.call(route=OWN_GUILD)
+            guild = view["Guild"]
+            self.assertEqual(view["GuildMember"], profile["GuildMember"])
+            self.assertEqual(view["GuildMembers"][0], profile["GuildMember"])
+            self.assertEqual(guild["MemberCount"], len(view["GuildMembers"]))
+            self.assertEqual(self.call({"Hash": view["Hash"]}, OWN_GUILD), view)
+            (master,) = [m for m in view["GuildMembers"] if m["Type"] == 10]
+            self.assertNotEqual(master["UserId"], user_id)
+            self.assertEqual(master["GuildId"], guild["Id"])
+            self.assertEqual(master["Name"], guild["MasterName"])
+            self.assertEqual(master["Avatar"]["CharacterId"], 1)
             target = {"GuildId": guild["Id"]}
             card = self.call(target, guild_menu.GUILD_CARD)["GuildProfileCard"]
             self.assertEqual(card["Guild"], guild)
@@ -119,6 +129,39 @@ class GuildReadTests(unittest.TestCase):
                 self.call(target, guild_menu.GUILD_ONLINE)
             self.assertEqual(self.db.total_changes, before)
             self.db.execute("PRAGMA query_only=OFF")
+
+    def test_guild_card_master_is_display_only_and_never_duplicates_a_saved_master(self):
+        self.login()
+        profile = self.store.account.profile()
+        profile["User"]["Id"] = 0x7FFFFFFF
+        for role, avatar in ((7, None), (10, None), (10, {"CharacterId": 337}), (-5, None)):
+            with self.subTest(role=role, avatar=avatar):
+                member = {
+                    "UserId": profile["User"]["Id"],
+                    "Name": "Player",
+                    "GuildId": 7,
+                    "Type": role,
+                    "Avatar": avatar,
+                }
+                profile["GuildMember"] = member
+                with self.db:
+                    self.db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+                before = self.db.total_changes
+                view = self.call(route=OWN_GUILD)
+                roster = view["GuildMembers"]
+                self.assertEqual(view["GuildMember"], member)
+                self.assertEqual(self.db.total_changes, before)
+                self.assertEqual(view["Guild"]["MemberCount"], len(roster))
+                if role == 7:
+                    self.assertEqual(roster[0], member)
+                    self.assertNotEqual(roster[1]["UserId"], member["UserId"])
+                    self.assertEqual(roster[1]["Type"], 10)
+                elif role == 10:
+                    self.assertEqual(len(roster), 1)
+                    self.assertEqual(view["Guild"]["MasterName"], member["Name"])
+                    self.assertEqual(roster[0]["Avatar"]["CharacterId"], 337 if avatar else 1)
+                else:
+                    self.assertEqual(roster, [member])
 
     def test_evolution_stone_request_persists_with_catalog_limits_and_cooldown(self):
         create, listing = guild_requests.ROUTES

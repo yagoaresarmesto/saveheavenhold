@@ -10,11 +10,20 @@ The Android 3.58.0 backend recorded a rejected `/guild/get-guild-profile-card`
 request when opening Guild Information. Imported accounts now use the same
 read-only handlers as local accounts for the guild profile card, guild name
 and online member list. These reads use the saved membership from any screen
-requesting it. Only the local member is available. The backend has no
-directory of other guilds or remote players.
+requesting it. The backend has no directory of other guilds or remote players.
 
-Protocol tests cover login, reconnect, matching guild identity and reads with
-SQLite writes disabled. Rendering in the Android client still needs confirmation.
+After the server accepted the request, Android 3.58.0 logged a null reference in
+`GuildCardPopUp.SetIllustAsync` during the overlay transition and input stopped
+responding. The popup has a guild master lookup, but the imported roster only
+contained a normal member. To cover this suspected missing reference, normal
+members and submasters now see a second, offline **Local master** entry with a
+Knight avatar. This display row never joins the save, grants permissions or
+appears in online presence. Existing masters keep their own roster entry and
+use a Knight portrait if their saved avatar lacks a character ID.
+
+Protocol tests cover login, reconnect, matching guild identity, roster roles
+and reads with SQLite writes disabled. Opening and dismissing the updated
+popup on Android still needs confirmation.
 
 ## Guild Castle entry
 

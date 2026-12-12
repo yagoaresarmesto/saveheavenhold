@@ -18,6 +18,9 @@ GUILD_NAME = "/guild/get-guild-name"
 GUILD_CARD = "/guild/get-guild-profile-card"
 GUILD_ONLINE = "/guild/get-online-member-list"
 GUILD_MASTER = 10
+NON_MASTER_ROLES = (1, 7)  # Normal member and submaster
+LOCAL_MASTER_NAME = "Local master"
+LOCAL_GUILD_DATE = "2000-01-01T00:00:00+00:00"
 # The client indexes each response list by the bit position of its element.
 SCARECROW_RECORDS = (
     "ScarecrowBasic",
@@ -60,6 +63,37 @@ def saved_member(profile):
     return member
 
 
+def _guild_roster(guild, member):
+    # GuildCardPopUp resolves the master from the cached roster before
+    # loading the illustration. An import only includes the signed-in member.
+    role = member.get("Type")
+    knight = {"CharacterId": 1, "FrameId": 0, "SpriteRank": None, "SuperCostumeId": 0}
+    if role == GUILD_MASTER:
+        avatar = member.get("Avatar")
+        if not isinstance(avatar, dict) or not integer(avatar.get("CharacterId"), minimum=1):
+            return [dict(member, Avatar=knight)]
+    if role not in NON_MASTER_ROLES:
+        return [member]
+
+    # This offline display row is never a saved member, online user or
+    # participant. Keep the player's role and permissions unchanged.
+    master = {
+        "UserId": 0x7FFFFFFF if member["UserId"] != 0x7FFFFFFF else 0x7FFFFFFE,
+        "GuildId": guild["Id"],
+        "Name": guild["MasterName"],
+        "Type": GUILD_MASTER,
+        "Avatar": knight,
+        "TypeAt": guild["CreatedAt"],
+        "JoinAt": guild["CreatedAt"],
+        "LastActiveAt": LOCAL_GUILD_DATE,
+        "LastAttendanceAt": LOCAL_GUILD_DATE,
+        "HashTag": "",
+        "UserRecords": {},
+        "Achievement": {"Id": 0, "Points": 0, "Rewarded": 0},
+    }
+    return [member, master]
+
+
 def own_guild(account, request):
     if request is not None and request != {}:
         if (
@@ -82,7 +116,7 @@ def own_guild(account, request):
     result = {
         "Guild": guild,
         "GuildMember": member,
-        "GuildMembers": [member],
+        "GuildMembers": _guild_roster(guild, member),
         "Applicants": [],
         "DismissedMasterName": "",
     }
@@ -105,20 +139,20 @@ def local_guild(member, db):
         ):
             raise ValueError("Invalid saved guild member achievement")
         points = {k: achievement[k] for k in points}
-    # Guild details and the other members were not captured. This explicitly
-    # named local view contains only the saved member and their achievement.
-    # The ancient date, emblem and empty notices are display placeholders.
+    # Only the saved member contributes achievement points.
+    needs_master = member.get("Type") in NON_MASTER_ROLES
+    master_name = member.get("Name", "") if member.get("Type") == GUILD_MASTER else ""
     guild = {
         "Id": member["GuildId"],
         "Name": "Local guild",
-        "CreatedAt": "2000-01-01T00:00:00+00:00",
+        "CreatedAt": LOCAL_GUILD_DATE,
         "Emblem": 0,
         "IsPublic": False,
         "Introduce": "",
         "Notice": "",
         "Notices": {"Notice": [], "RepresentativeNotice": 0},
-        "MasterName": member.get("Name", "") if member.get("Type") == GUILD_MASTER else "",
-        "MemberCount": 1,
+        "MasterName": LOCAL_MASTER_NAME if needs_master else master_name,
+        "MemberCount": 2 if needs_master else 1,
         "ApplicantCount": 0,
         "IsApplicable": False,
         "Achievement": points,

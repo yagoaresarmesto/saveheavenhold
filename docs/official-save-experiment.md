@@ -2048,13 +2048,15 @@ the unsupported route would leave that client-side failure in place.
 `/guild/get-my-guild` now validates the native nullable signed-32-bit `Hash` hint
 and the saved member's ownership and guild ID. Accounts without membership retain
 the empty guest view. Registered accounts receive an explicitly named **Local
-guild** using the preserved guild ID and complete own-member row only. The
-displayed member count is one, not the official roster size. The guild achievement
-view uses only that member's saved achievement ID/points; their reward flags remain
-unchanged. The original guild name, other members, applicants, leader, emblem,
+guild** using the preserved guild ID and complete own-member row. The displayed
+count reflects the local roster. For normal members and submasters this includes
+an offline **Local master** placeholder for the guild card illustration. The
+guild achievement view uses only the player's saved achievement ID and points.
+Their reward flags remain unchanged. The original guild name, other members, applicants, leader, emblem,
 creation time and notices were not captured. The local name, ancient date/zero
-emblem, empty leader/introduction and empty notices/applicants are placeholders,
-not restored official details. Guild creation/membership changes remain unsupported.
+emblem, fallback leader, empty introduction and empty notices/applicants are
+placeholders. See [Guild Information](status.md#guild-information-on-imported-accounts)
+for the current client verification status.
 
 Native `RefreshMyGuild` consumes `Guild`, `GuildMembers`, `Applicants`, `Hash`
 and `DismissedMasterName`; its callback skips replacement when the hash matches.
@@ -2066,7 +2068,7 @@ of the object. No guild view or cache hash is persisted in SQLite.
 
 Four regressions cover authentication/cache schema, full/partial/reconnect
 preparation, no-write preservation of membership/raid currencies/pending rewards,
-unsupported battle/claim operations, the own-member-only view and stable/updating
+unsupported battle/claim operations, the local roster and stable/updating
 hashes, and malformed ownership/identity/achievement/cache inputs. The actual
 account's own-guild read and both raid cache-hint variants passed through a
 read-only connection with zero writes and unchanged full profile. This does not
