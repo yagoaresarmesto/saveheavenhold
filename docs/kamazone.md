@@ -286,6 +286,12 @@ Object-shaped inputs, wrong lengths, duplicate/out-of-range cells and noninteger
 positions are rejected without changing the run. Reopening restores the model;
 recent retries return the current formation without reverting newer positions.
 
+Within `guardian_tales/modes/kamazone/`, `kamazone_run.py` serializes each operation
+from loading the run through publishing the result. `kamazone_requests.py`
+validates requests before the run checks for retries. `kamazone_run_state.py`
+initializes and reads local runs, including older formats. `kamazone_floors.py`
+builds the floor catalog and generates encounters from the saved seed.
+
 The private `kamazone_run.json` holds the selected difficulty, party, formation,
 seed, current node, encounter/combat flags, node states and the last 64 request
 receipts, plus reported hero/monster HP, a pending outcome, the last result hash

@@ -185,6 +185,27 @@ class KamazoneRunTests(unittest.TestCase):
         self.assertEqual((self.root / run.STATE).read_bytes(), before)
         self.assert_untouched()
 
+    def test_party_retry_validates_before_receipt_lookup_during_combat(self):
+        account = self.session.store.account
+        source = self.session.store.references.read_bytes("static_data_get.bin")
+
+        def select(ids, receipt):
+            return run.handle(account, source, 43, run.SELECT, {"CharacterIds": ids}, receipt)
+
+        node = self.opening(self.challenge())["Id"]
+        select(self.characters, "first")
+        self.call(run.START, {"NodeId": node})
+        battle = self.call(run.BATTLE, dict(NodeId=node, Formation=[12, 3, 19, 9]))
+        before = (self.root / run.STATE).read_bytes()
+        with self.assertRaisesRegex(ValueError, "distinct owned"):
+            select([], "first")
+        with self.assertRaisesRegex(ValueError, "active stage"):
+            select(self.characters, "second")
+        select(self.characters, "first")
+        self.assertEqual((self.root / run.STATE).read_bytes(), before)
+        self.assertEqual(self.entry(), battle)
+        self.assert_untouched()
+
     def test_party_can_be_selected_before_challenge_and_is_retained_on_challenge(self):
         user = self.select()
         self.assertTrue(user["Progress"]["Concluded"])
