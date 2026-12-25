@@ -31,9 +31,12 @@ with feedback and file pickers in [dialogs.py](../guardian_tales/launcher/dialog
 [profiles.py](../guardian_tales/launcher/profiles.py) reads the region marker,
 resolves profile paths and loads the platform-specific session and settings.
 [setup.py](../guardian_tales/launcher/setup.py) handles content and save transfers.
-It shares [APK selection and validation](../guardian_tales/launcher/packages.py)
-with [session.py](../guardian_tales/launcher/session.py), which manages the
-running services and emulator connection.
+[session.py](../guardian_tales/launcher/session.py) manages the running services,
+local certificates and bridge lifecycle. [startup.py](../guardian_tales/launcher/startup.py)
+provides startup errors, recovery actions and port checks.
+[mumu.py](../guardian_tales/launcher/mumu.py) discovers Windows instances and
+installs the [selected APKs](../guardian_tales/launcher/packages.py). Both
+launchers use its build checks and Android game launch code.
 
 The Windows and macOS launchers start the backend and resource server.
 The backend starts its own dashboard. Developers can also start the standalone

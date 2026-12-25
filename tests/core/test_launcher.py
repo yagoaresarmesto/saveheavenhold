@@ -1142,6 +1142,30 @@ class LauncherPlayTests(unittest.TestCase):
         self.assertEqual(missing.exception.action, "Install APK files")
         self.assertFalse(self.session.workers)
 
+    def test_pending_bridge_restoration_stops_all_workers_and_blocks_restart(self):
+        self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
+        self.session.start(self.cli, self.target, self.status)
+        self.session.bridge.mkdir()
+        (self.session.bridge / "session.json").write_text('{"active": true}')
+        stopped = []
+        for name, process in self.session.workers.items():
+            process.stdin.closed = False
+            process.wait.side_effect = lambda timeout, name=name: stopped.append((name, timeout))
+
+        with self.assertRaises(SessionIssue) as pending:
+            self.session.stop()
+        self.assertEqual(pending.exception.action, "Restore MuMu")
+        self.assertEqual(stopped, [("bridge", 180), ("cdn", 30), ("game", 30)])
+        self.assertFalse(self.session.workers)
+        self.assertIsNone(self.session.panel_port)
+        self.assertIsNone(self.session.game_device)
+
+        self.session.spawn.reset_mock()
+        with self.assertRaises(SessionIssue) as blocked:
+            self.play()
+        self.assertEqual(blocked.exception.action, "Restore MuMu")
+        self.session.spawn.assert_not_called()
+
     def test_service_timeout_names_the_log_and_never_opens_android(self):
         self.device.adb.return_value = b"versionName=3.57.0\nversionCode=431"
         for stage, log in enumerate(("game", "cdn", "bridge")):
@@ -1163,7 +1187,7 @@ class LauncherPlayTests(unittest.TestCase):
 
 
 class LauncherDeviceTests(unittest.TestCase):
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_confirmed_update_replaces_the_package_and_checks_the_new_build(self, connect):
         device = connect.return_value
         older = b"versionName=3.57.0\nversionCode=431"
@@ -1184,7 +1208,7 @@ class LauncherDeviceTests(unittest.TestCase):
         )
         self.assertIn("updated and verified", result)
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_update_requires_approval_and_never_downgrades_or_replaces_unknown_builds(
         self, connect
     ):
@@ -1207,7 +1231,7 @@ class LauncherDeviceTests(unittest.TestCase):
             self.assertEqual(error.exception.action, action)
             self.assertEqual([c.args[0] for c in device.adb.call_args_list], ["shell", "shell"])
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_failed_updates_keep_the_install_and_surface_the_reason(self, connect):
         device = connect.return_value
         older = b"versionName=3.57.0\nversionCode=431"
@@ -1228,7 +1252,7 @@ class LauncherDeviceTests(unittest.TestCase):
                 [c.args[0] for c in device.adb.call_args_list if c.args[0] != "shell"], ["install"]
             )
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_drive_archive_installs_base_and_split_together(self, connect):
         installed = []
 
@@ -1266,7 +1290,7 @@ class LauncherDeviceTests(unittest.TestCase):
                     with apk_files(selection):
                         self.fail("An ambiguous set reached the install step")
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_existing_install_is_verified_and_retained(self, connect):
         device = connect.return_value
         device.adb.side_effect = [
@@ -1276,7 +1300,7 @@ class LauncherDeviceTests(unittest.TestCase):
         self.assertIn("already installed", install_apks("cli", (2, "Test"), ["base.apk"]))
         self.assertEqual([call.args[0] for call in device.adb.call_args_list], ["shell", "shell"])
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_missing_game_installs_selected_split_set_and_checks_build(self, connect):
         device = Mock()
         connect.return_value = device
@@ -1287,7 +1311,7 @@ class LauncherDeviceTests(unittest.TestCase):
             "install-multiple", "--pkg", "com.kakaogames.gdts", "base.apk", "arm64.apk"
         )
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_kr_installs_only_its_matching_package_and_never_upgrades_global(self, connect):
         device = connect.return_value
         package = "com.kakaogames.gdtskr"
@@ -1308,7 +1332,7 @@ class LauncherDeviceTests(unittest.TestCase):
         self.assertEqual(mismatch.exception.action, "Refresh MuMu")
         self.assertEqual([c.args[0] for c in device.adb.call_args_list], ["shell", "shell"])
 
-    @patch("guardian_tales.launcher.session.connect_device")
+    @patch("guardian_tales.launcher.mumu.connect_device")
     def test_mismatched_selection_is_rejected_before_install(self, connect):
         device = connect.return_value
         device.adb.return_value = b""
