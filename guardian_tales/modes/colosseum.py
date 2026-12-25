@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Local Colosseum lobby and optional practice opponent."""
+"""Coordinate the local Colosseum lobby, practice battles and transactional saves."""
 
 import json
 from datetime import datetime, timedelta
@@ -8,13 +8,32 @@ from functools import lru_cache
 from guardian_tales.content.regions import GLOBAL, service_for, timezone_for
 from guardian_tales.content.static_tables import decode, records
 from guardian_tales.core.validation import integer
-from guardian_tales.teams.presets import (
-    COLOSSEUM_PRESET_COUNT,
-    GEAR_FIELDS,
-    current_group,
-    owned_party_preset,
-    validate_members,
+from guardian_tales.teams.presets import COLOSSEUM_PRESET_COUNT as COLOSSEUM_PRESET_COUNT
+from guardian_tales.teams.presets import GEAR_FIELDS as GEAR_FIELDS
+from guardian_tales.teams.presets import current_group as current_group
+from guardian_tales.teams.presets import owned_party_preset as owned_party_preset
+from guardian_tales.teams.presets import validate_members as validate_members
+
+from .colosseum_formations import DEFAULT_POSITIONS as DEFAULT_POSITIONS
+from .colosseum_formations import FORMATION_CELLS as FORMATION_CELLS
+from .colosseum_formations import PRACTICE_CONFIG as PRACTICE_CONFIG
+from .colosseum_formations import (
+    SAVE_ATTACK_FORMATION,
+    SET_DEFENSE_FORMATION,
+    SET_DEFENSE_PRESET,
+    attack_formations,
+    defense_state,
+    save_attack_formation,
+    save_defense,
 )
+from .colosseum_formations import defense_preset as defense_preset
+from .colosseum_formations import valid_positions as valid_positions
+from .colosseum_practice import ACCOUNT_OPTION_FIELDS as ACCOUNT_OPTION_FIELDS
+from .colosseum_practice import END, START, lobby_opponents, practice_battle
+from .colosseum_practice import OPPONENT_SLOTS as OPPONENT_SLOTS
+from .colosseum_practice import available_team as available_team
+from .colosseum_practice import practice_library as practice_library
+from .colosseum_practice import practice_opponent as practice_opponent
 
 ENTRY = "/colosseum/enter"
 OPPONENTS = "/colosseum/get-opponents"
@@ -25,11 +44,6 @@ RANKINGS = "/colosseum/get-rankings"
 BATTLE_RECORDS = "/colosseum/get-battle-records"
 BATTLE_INFOS = "/colosseum/get-battle-infos"
 DEFENSE_PARTY = "/colosseum/get-defense-party"
-SET_DEFENSE_PRESET = "/colosseum/set-defense-party-preset"
-SET_DEFENSE_FORMATION = "/colosseum/set-defense-party-formation"
-SAVE_ATTACK_FORMATION = "/colosseum/save-formation"
-START = "/colosseum/start-stage/v2"
-END = "/colosseum/end-stage/v3"
 OPPONENT_LIST_ROUTES = (OPPONENTS, REFRESH, RECHALLENGE)
 READ_ROUTES = (
     ENTRY,
@@ -44,18 +58,6 @@ DEFENSE_MUTATIONS = (SET_DEFENSE_PRESET, SET_DEFENSE_FORMATION)
 MUTATIONS = (*DEFENSE_MUTATIONS, SAVE_ATTACK_FORMATION)
 BATTLE_ROUTES = (START, END)
 ROUTES = (*READ_ROUTES, *BATTLE_ROUTES, *MUTATIONS)
-PRACTICE_CONFIG = "colosseum_practice.json"
-DEFAULT_POSITIONS = (12, 3, 19, 9)
-FORMATION_CELLS = 20
-OPPONENT_SLOTS = 3
-ACCOUNT_OPTION_FIELDS = (
-    "AccountBuffs",
-    "GuardianLevel",
-    "GuardianMastery",
-    "HeavenHold",
-    "HeroCollection",
-    "ItemCollection",
-)
 
 
 def create_tables(db):
@@ -90,82 +92,6 @@ def practice_season(body, service=GLOBAL):
         if integer(row.get("SeasonId"), minimum=1)
         and integer(row.get("MapId", {}).get(service), minimum=1)
     )
-
-
-def defense_state(account, profile):
-    row = account.db.execute("SELECT value FROM colosseum_defense WHERE id=1").fetchone()
-    if row:
-        return json.loads(row[0]), True
-    captured = profile.get("UserColosseum", {}).get("DefensePartyInfo")
-    if captured and (captured.get("Preset") or {}).get("Characters") and captured.get("Formation"):
-        return captured, True
-    if not (account.references.directory / PRACTICE_CONFIG).is_file():
-        selected = profile["User"].get("SelectedPresetId", {}).get("ColosseumAttack", 0)
-        if not selected:
-            return None, False
-        preset = owned_party_preset(account.db, profile, selected, optional=True)
-        if preset is None:
-            return None, False
-        return {
-            "Preset": preset,
-            "Formation": {"Id": 0, "Positions": list(DEFAULT_POSITIONS)},
-        }, False
-    config = account.references.json(PRACTICE_CONFIG)
-    if (
-        not isinstance(config, dict)
-        or set(config) != {"preset_id"}
-        or not integer(config["preset_id"], minimum=600)
-        or config["preset_id"] >= 600 + COLOSSEUM_PRESET_COUNT
-    ):
-        raise ValueError("Configure one Colosseum attack preset ID for practice")
-    preset = owned_party_preset(account.db, profile, config["preset_id"], optional=True)
-    if preset is None:
-        # The practice seed can refer to an attack slot the player deleted.
-        return None, False
-    return {"Preset": preset, "Formation": {"Id": 0, "Positions": list(DEFAULT_POSITIONS)}}, True
-
-
-def valid_positions(positions, size):
-    return (
-        isinstance(positions, list)
-        and size <= len(positions) <= len(DEFAULT_POSITIONS)
-        and all(integer(position) and position <= FORMATION_CELLS for position in positions)
-        and all(positions[:size])
-        and len(set(positions) - {0}) == len(positions) - positions.count(0)
-    )
-
-
-def defense_preset(profile, value):
-    # The defense editor sends a PartyPreset object. Only the roster and gear
-    # references are authoritative. Other serialized properties can be derived.
-    if not isinstance(value, dict) or not isinstance(value.get("Characters"), list):
-        raise ValueError("Save one Colosseum defense preset")
-    slots = value["Characters"]
-    if len(slots) > len(DEFAULT_POSITIONS):
-        raise ValueError("Save at most four Colosseum defenders")
-    characters = [
-        (
-            {key: member[key] for key in ("Id", *GEAR_FIELDS) if key in member}
-            if isinstance(member, dict)
-            else member
-        )
-        for member in slots
-        if member is not None
-    ]
-    validate_members(profile, characters)
-    name = value.get("Name")
-    if name is not None and (
-        not isinstance(name, str)
-        or len(name) > 64
-        or any(0xD800 <= ord(character) <= 0xDFFF for character in name)
-    ):
-        raise ValueError("Invalid Colosseum defense name")
-    return {
-        "Id": value["Id"] if integer(value.get("Id")) else 0,
-        "Order": value["Order"] if integer(value.get("Order")) else 0,
-        "Name": name,
-        "Characters": characters,
-    }
 
 
 def save(account, route, body, operation_id):
@@ -209,197 +135,6 @@ def save(account, route, body, operation_id):
             # The lobby polls NextRefresh and fetches new cards when it expires.
             response["UserColosseum"]["NextRefresh"] = "2000-01-01T00:00:00+00:00"
         return response
-
-
-def save_attack_formation(account, profile, body):
-    preset_id = body["PresetId"]
-    if not integer(preset_id, minimum=600) or preset_id >= 600 + COLOSSEUM_PRESET_COUNT:
-        raise ValueError("Select an existing Colosseum attack preset")
-    preset = owned_party_preset(account.db, profile, preset_id)
-    positions = body["Positions"]
-    if not valid_positions(positions, len(preset["Characters"])):
-        raise ValueError("Save distinct Colosseum positions on the 20-cell grid")
-    account.db.execute(
-        "INSERT INTO colosseum_attack_formations VALUES(?,?) "
-        "ON CONFLICT(preset_id) DO UPDATE SET positions=excluded.positions",
-        (preset_id, json.dumps(positions, separators=(",", ":"))),
-    )
-
-
-def save_defense(account, profile, route, body):
-    defense, _ = defense_state(account, profile)
-    formation = defense["Formation"] if defense else {"Id": 0, "Positions": list(DEFAULT_POSITIONS)}
-    if route == SET_DEFENSE_PRESET:
-        preset = defense_preset(profile, body["Preset"])
-        if not valid_positions(formation["Positions"], len(preset["Characters"])):
-            formation = dict(formation, Positions=list(DEFAULT_POSITIONS))
-    else:
-        if defense is None or not valid_positions(
-            body["Positions"], len(defense["Preset"]["Characters"])
-        ):
-            raise ValueError("Save distinct Colosseum positions on the 20-cell grid")
-        preset = defense["Preset"]
-        formation = dict(formation, Positions=body["Positions"])
-
-    account.db.execute(
-        "INSERT INTO colosseum_defense VALUES(1,?) "
-        "ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-        (json.dumps({"Preset": preset, "Formation": formation}, separators=(",", ":")),),
-    )
-
-
-def attack_formations(account, profile):
-    formations = dict(profile.get("UserColosseum", {}).get("Formations") or {})
-    rows = account.db.execute(
-        "SELECT preset_id, positions FROM colosseum_attack_formations"
-    ).fetchall()
-    if rows:
-        sizes = {
-            preset["Id"]: len(preset.get("Characters") or [])
-            for preset in current_group(account.db, allow_fresh=True)["Presets"]
-            if isinstance(preset, dict) and integer(preset.get("Id"))
-        }
-        for preset_id, encoded in rows:
-            positions = json.loads(encoded)
-            if sizes.get(preset_id) and valid_positions(positions, sizes[preset_id]):
-                formations[str(preset_id)] = {"Id": preset_id, "Positions": positions}
-    return formations
-
-
-def practice_library(db, owner):
-    # Older saves and read-only previews need no migration.
-    if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='colosseum_practice'"
-    ).fetchone():
-        row = db.execute("SELECT value FROM colosseum_practice WHERE owner=?", (owner,)).fetchone()
-        if row:
-            return json.loads(row[0])
-    return {"revision": 0, "teams": [], "slots": [None] * OPPONENT_SLOTS}
-
-
-def available_team(team, profile):
-    try:
-        validate_members(profile, team["members"])
-    except ValueError:
-        return False
-    if not valid_positions(team["positions"], len(team["members"])):
-        return False
-    user = profile["User"]
-    inventory = {
-        str(item["Id"]): item["ItemId"]
-        for key in ("ItemWeapons", "ItemMiscs")
-        for item in user[key]
-    }
-    return all(inventory.get(key) == spec for key, spec in team["items"].items())
-
-
-def practice_opponent(profile, defense, index):
-    preset = defense["Preset"]
-    owner = profile["User"]
-    first_id = 2_000_000_000
-    opponent_ids = range(first_id, first_id + OPPONENT_SLOTS)
-    if owner["Id"] in opponent_ids:
-        raise ValueError("The practice opponent must use a different user ID")
-    upgrades = defense.get("upgrades", {})
-    roster = {row["Id"]: row for row in owner["Characters"]}
-    characters = []
-    equipment_ids = set()
-    for member in preset["Characters"]:
-        hero = dict(roster[member["Id"]])
-        for slot in GEAR_FIELDS:
-            item = member.get(slot)
-            hero["Accessory1" if slot == "Accessory" else slot] = item or None
-            if item:
-                equipment_ids.add(item)
-        if hero.get("Costume"):
-            equipment_ids.add(hero["Costume"])
-        equipment_ids.update((hero.get("EquipCostumes") or {}).values())
-        characters.append(hero)
-    opponent_user = {
-        key: owner[key]
-        for key in ("GuardianExperience", "GuardianMasteryLevel", "Unlocked")
-        if key in owner
-    }
-    party_ids = [row["Id"] for row in characters]
-    owner_options = owner.get("Options", {})
-    opponent_user.update(
-        Cas=0,
-        Name=preset.get("Name") or "Practice defense",
-        Options={key: owner_options[key] for key in ACCOUNT_OPTION_FIELDS if key in owner_options},
-        Party={"Id": 0, "Characters": party_ids},
-        Characters=characters,
-        ItemWeapons=[
-            dict(row, **upgrades.get(str(row["Id"]), {}))
-            for row in owner["ItemWeapons"]
-            if row["Id"] in equipment_ids
-        ],
-        ItemMiscs=[row for row in owner["ItemMiscs"] if row["Id"] in equipment_ids],
-        ItemStackables=[],
-    )
-    opponent = {
-        "Formation": defense["Formation"],
-        "Rank": None,
-        "Trophy": profile["UserRecord"].get("ColosseumTrophy", 0),
-        "GuildName": "",
-    }
-    return dict(opponent, User=dict(opponent_user, Id=opponent_ids[index]))
-
-
-def lobby_opponents(db, profile, fallback):
-    library = practice_library(db, profile["User"]["Id"])
-    active = {}
-    for team in library["teams"]:
-        if team["id"] not in library["slots"] or not available_team(team, profile):
-            continue
-        active[team["id"]] = {
-            "Preset": {"Name": team["name"], "Characters": team["members"]},
-            "Formation": {"Id": 0, "Positions": team["positions"]},
-            "upgrades": team["upgrades"],
-        }
-    # The client requires three cards even with only one active rival.
-    first = next((active[i] for i in library["slots"] if i in active), fallback)
-    if not first:
-        return []
-    return [
-        practice_opponent(profile, active.get(key, first), index)
-        for index, key in enumerate(library["slots"])
-    ]
-
-
-def practice_battle(route, request, opponents, last_served_opponents):
-    if not isinstance(request, dict) or not integer(request.get("OpponentId"), minimum=1):
-        raise ValueError("Select the configured local Colosseum opponent")
-    opponent = next(
-        (
-            row
-            for row in (*opponents, *last_served_opponents)
-            if row["User"]["Id"] == request["OpponentId"]
-        ),
-        None,
-    )
-    if opponent is None:
-        raise ValueError("Select the configured local Colosseum opponent")
-    if route == START:
-        if set(request) != {"OpponentId", "OpponentParty", "OpponentPositions"}:
-            raise ValueError("Invalid Colosseum practice start")
-        # The client starts with its cached card. A tap can precede its automatic list refresh.
-        for candidate in (opponent, *last_served_opponents):
-            user = candidate["User"]
-            if (
-                user["Id"] == request["OpponentId"]
-                and [row["CharacterId"] for row in user["Characters"]] == request["OpponentParty"]
-                and candidate["Formation"]["Positions"] == request["OpponentPositions"]
-            ):
-                return {}
-        raise ValueError("Select a served local Colosseum opponent lineup")
-    if (
-        set(request) != {"OpponentId", "Result", "Damages", "OpponentLevels"}
-        or type(request["Result"]) is not int
-        or not isinstance(request["Damages"], list)
-        or not isinstance(request["OpponentLevels"], list)
-    ):
-        raise ValueError("Invalid Colosseum practice result")
-    return {"AddedTrophy": 0, "AddedItems": []}
 
 
 def read(account, route, request, *, last_served_opponents=()):

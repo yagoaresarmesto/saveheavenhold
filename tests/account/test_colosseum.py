@@ -296,6 +296,28 @@ class ColosseumEntryTests(unittest.TestCase):
             self.call(SAVE_ATTACK_FORMATION, dict(body, PresetId=701), sequence_id=23)
         self.assertEqual(self.db.total_changes, before)
 
+    def test_failed_lobby_read_rolls_back_both_formation_saves_and_allows_retry(self):
+        self.db.execute("PRAGMA query_only=OFF")
+        source = self.config.parent / "static_data_get.bin"
+        original = source.read_bytes()
+        source.unlink()
+        saves = (
+            (SET_DEFENSE_FORMATION, {"Positions": [20, 0, 0, 0]}, 21),
+            (SAVE_ATTACK_FORMATION, {"PresetId": 601, "Positions": [1, 0, 0, 0]}, 22),
+        )
+        before = list(self.db.iterdump())
+        for route, body, sequence in saves:
+            with self.subTest(route=route), self.assertRaises(PacketError):
+                self.call(route, body, sequence)
+            self.assertEqual(list(self.db.iterdump()), before)
+
+        source.write_bytes(original)
+        for route, body, sequence in saves:
+            self.call(route, body, sequence)
+        lobby = self.call(ENTRY, None)["UserColosseum"]
+        self.assertEqual(lobby["DefensePartyInfo"]["Formation"]["Positions"], [20, 0, 0, 0])
+        self.assertEqual(lobby["Formations"]["601"]["Positions"], [1, 0, 0, 0])
+
     def test_deleted_practice_seed_does_not_block_the_lobby(self):
         self.db.execute("PRAGMA query_only=OFF")
         self.config.write_text('{"preset_id": 601}')

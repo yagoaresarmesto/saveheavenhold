@@ -695,9 +695,14 @@ imported bosses and UI atlases.
 
 The [Colosseum adapter](../guardian_tales/web_panel/colosseum/adapter.py)
 uses the inventory application to resolve owned equipment for practice teams.
-The [game handlers](../guardian_tales/modes/colosseum.py) serve those teams
-as opponents on refresh. The in-game attack presets and shield defense
-remain independent of the dashboard library.
+The [lobby handlers](../guardian_tales/modes/colosseum.py) keep formation
+changes, retry receipts and the lobby read in one transaction.
+[Formations](../guardian_tales/modes/colosseum_formations.py) store attack
+positions per preset and keep a separate defense snapshot. Editing the
+dashboard library leaves both in-game formations intact.
+[Practice battles](../guardian_tales/modes/colosseum_practice.py) use the
+dashboard library to build three opponent cards on refresh and validate
+starts against current or previously served lineups.
 
 ### Inventory
 
