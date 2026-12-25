@@ -497,6 +497,29 @@ class KamazoneEventTests(unittest.TestCase):
         )
         self.untouched()
 
+    def test_pending_artifact_survives_reconnect_and_can_only_be_granted_once(self):
+        self.open()
+        pending = self.choose(104)
+        saved = self.path.read_bytes()
+        self.session = BootstrapSession(self.session.store)
+        self.session.signed_in = True
+        self.assertEqual(self.entry(), pending)
+        self.assertEqual(self.path.read_bytes(), saved)
+        self.assertEqual(pending["Artifacts"], [])
+        self.assertEqual(self.node(pending)["State"], 9)
+        self.assertEqual(self.choose(104), pending)
+
+        reward = dict(LootArtifactIds=[901], DiscardArtifactIndices=[None])
+        closed = self.close(**reward)
+        self.assertEqual([item["Id"] for item in closed["Artifacts"]], [901])
+        self.assertEqual(self.node(closed)["State"], 11)
+        self.session = BootstrapSession(self.session.store)
+        self.session.signed_in = True
+        self.assertEqual(self.entry(), closed)
+        self.assertEqual(self.close(**reward), closed)
+        self.reject(events.CLOSE, dict(NodeId=110, LootArtifactIds=[None]))
+        self.untouched()
+
     def test_artifact_battle_counter_increments_once_when_the_battle_result_is_retried(self):
         self.open()
         self.choose(104)

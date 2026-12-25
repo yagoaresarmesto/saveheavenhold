@@ -538,6 +538,12 @@ Reopening persistence and revive/purify actions lack separate owner confirmation
 
 ## Special events and story threads
 
+In `guardian_tales/modes/kamazone/`, `kamazone_event_catalog.py` filters events
+and choices by season and run state and creates the seeded random streams.
+`kamazone_event_state.py` validates saved visits and recovers story links from
+older saves. `kamazone_events.py` handles visits, choices, reward confirmation
+and client responses. `kamazone_run.py` writes the updated run atomically.
+
 The captured node-123 `start-stage` targets Special (7). Entry uses the selected
 season's original event list, base/additional weights, conditions, floor and
 difficulty gates. A separate seeded stream leaves all existing map/monster rolls
