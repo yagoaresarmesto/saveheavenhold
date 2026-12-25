@@ -168,6 +168,35 @@ class PresetCreateTests(PresetFixture, unittest.TestCase):
                 self.assertEqual(selected[mode], ident)
                 self.assertEqual(selected["GuildRaidAndConquest"], 729)
 
+    def test_existing_raid_and_orbital_teams_beyond_creation_limits_remain_usable(self):
+        profile = self.store.account.profile()
+        selected = profile["User"]["SelectedPresetId"]
+        selected["GuildRaidAndConquest"] = 0
+        group = current_group(self.db)
+        for ident in (415, 730):
+            group["Presets"].append(dict(group["Presets"][-1], Id=ident, Order=ident % 100))
+        with self.db:
+            self.db.execute("UPDATE local_account SET profile=?", (json.dumps(profile),))
+            self.db.execute("INSERT INTO party_preset_state VALUES(1,?)", (json.dumps(group),))
+
+        for ident, mode in ((415, "InfiniteTower"), (730, "GuildRaidAndConquest")):
+            with self.subTest(preset_id=ident):
+                body = self.body(ident)
+                body["PartyPreset"]["Name"] = f"Updated team {ident}"
+                self.call(body, sequence=ident)
+                reply = self.call({"PresetId": ident}, "/preset/set-selected-preset", ident + 1)
+                selected[mode] = ident
+                self.assertEqual(reply["User"]["SelectedPresetId"], selected)
+                self.reject_without_writes(self.new_body(ident + 1))
+
+        self.open_session(True)
+        saved = self.call(None, "/preset/get-presets")["UserPartyPreset2"]
+        self.assertEqual(saved["Presets"][:-2], self.initial_group["Presets"])
+        self.assertEqual(
+            [row["Name"] for row in saved["Presets"][-2:]], ["Updated team 415", "Updated team 730"]
+        )
+        self.assertEqual(self.store.account.profile()["User"]["SelectedPresetId"], selected)
+
     def test_new_raid_preset_enforces_slot_order_and_ownership(self):
         for ident in (699, 730, 799, 810, 1307):
             with self.subTest(preset_id=ident):

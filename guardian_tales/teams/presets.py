@@ -3,182 +3,47 @@
 
 import json
 
-from guardian_tales.accounts.snapshots import preserved_read
-from guardian_tales.content.static_tables import source_tables
 from guardian_tales.core.limits import MAX_REVISION
 from guardian_tales.modes.expedition.expedition import enabled as expedition_enabled
 
-GEAR_FIELDS = ("Weapon1", "Weapon2", "Accessory", "Orb1", "Orb2", "Merch", "Relic")
-SELECTION_FIELDS = {
-    100: "Rift",
-    300: "EventRift",
-    400: "InfiniteTower",
-    500: "Tower",
-    600: "ColosseumAttack",
-    700: "GuildRaidAndConquest",
-    800: "SingleRaid",
-    1000: "Arena",
-    1100: "DeathMatch",
-    1300: "GuildPunchKing",
-    1600: "ScareCrow",
-    1700: "RogueChess",
-    1900: "UnexploredExpedition",
-}
-# Fixed slots use PresetCountS3[mode - 1].
-RIFT_PRESET_COUNT = 2
-EVENT_RIFT_PRESET_COUNT = 1
-ORBITAL_PRESET_TYPE = 4
-STOCK_ORBITAL_PRESET_COUNT = 5
-ORBITAL_PRESET_COUNT = 15
-TOWER_PRESET_COUNT = 6
-COLOSSEUM_PRESET_COUNT = 30
-RAID_PRESET_COUNT = 30
-SINGLE_RAID_PRESET_COUNT = 10
-ARENA_PRESET_COUNT = 4
-DEATH_MATCH_PRESET_COUNT = 4
-DKA_PRESET_COUNT = 7
-SCARECROW_PRESET_COUNT = 6
-EXPEDITION_PRESET_COUNT = 20
-TETIS_PRESET_COUNT = 15
-UNEXPLORED_PRESET_COUNT = 4
-TETIS_ROSTER_SIZE = 8
-FIXED_CREATION_COUNTS = {
-    100: RIFT_PRESET_COUNT,
-    300: EVENT_RIFT_PRESET_COUNT,
-    500: TOWER_PRESET_COUNT,
-    600: COLOSSEUM_PRESET_COUNT,
-    700: RAID_PRESET_COUNT,
-    800: SINGLE_RAID_PRESET_COUNT,
-    1000: ARENA_PRESET_COUNT,
-    1100: DEATH_MATCH_PRESET_COUNT,
-    1300: DKA_PRESET_COUNT,
-    1600: SCARECROW_PRESET_COUNT,
-    1700: TETIS_PRESET_COUNT,
-    1900: UNEXPLORED_PRESET_COUNT,
-}
-LOCAL_PARTY_BASES = (100, 300, 500, 600, 800, 1000, 1100, 1600, 1900)
-
-
-def roster_limit(base):
-    if base == 1700:
-        return TETIS_ROSTER_SIZE
-    return 3 if base in (1000, 1100, 1900) else 4
-
-
-def editable_slot(base, preset_id, character_list):
-    return (
-        base in SELECTION_FIELDS
-        and character_list == (base == 1700)
-        and not outside_fixed_slots(base, preset_id)
-    )
-
-
-def outside_fixed_slots(base, preset_id):
-    # Orbital and Raid may already have saved teams beyond their creation limits.
-    return (
-        base in FIXED_CREATION_COUNTS
-        and base != 700
-        and preset_id >= base + FIXED_CREATION_COUNTS[base]
-    )
-
-
-def integer(value, minimum=0):
-    return type(value) is int and minimum <= value <= 0x7FFFFFFF
-
-
-def create_tables(db):
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS character_list_preset_state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS preset_selection_requests "
-        "(operation_id TEXT PRIMARY KEY, request TEXT NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS party_preset_state "
-        "(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS preset_edit_requests "
-        "(operation_id TEXT PRIMARY KEY, request TEXT NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS preset_delete_requests "
-        "(operation_id TEXT PRIMARY KEY, request TEXT NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS preset_reorder_requests "
-        "(operation_id TEXT PRIMARY KEY, request TEXT NOT NULL)"
-    )
-
-
-def current_group(db, character_list=False, *, allow_fresh=False):
-    if character_list:
-        from guardian_tales.modes.tetis.tetis_presets import group
-
-        return group(db)
-    captured = preserved_read(db, "/preset/get-presets")
-    group = captured.get("UserPartyPreset2") if isinstance(captured, dict) else None
-    if captured is None and allow_fresh:
-        row = db.execute("SELECT value FROM party_preset_state WHERE id=1").fetchone()
-        group = json.loads(row[0]) if row else {"Cas": 0, "Presets": []}
-    presets = group.get("Presets") if isinstance(group, dict) else None
-    if not isinstance(presets, list):
-        raise ValueError("Captured party presets are required")
-    return group
-
-
-def validate_members(profile, characters, allow_empty=False, limit=4):
-    if not isinstance(characters, list) or not int(not allow_empty) <= len(characters) <= limit:
-        raise ValueError("Saved preset has an invalid number of characters")
-    user = profile["User"]
-    owned = {row["Id"] for row in user["Characters"]}
-    equipment = {row["Id"] for kind in ("ItemWeapons", "ItemMiscs") for row in user[kind]}
-    selected = set()
-    for character in characters:
-        if (
-            not isinstance(character, dict)
-            or not integer(character.get("Id"), 1)
-            or character["Id"] not in owned
-            or character["Id"] in selected
-        ):
-            raise ValueError("Saved preset references an invalid or repeated owned character")
-        selected.add(character["Id"])
-        for field in GEAR_FIELDS:
-            item = character.get(field)
-            if item is not None and (not integer(item) or item and item not in equipment):
-                raise ValueError("Saved preset references unowned equipment")
-
-
-def owned_party_preset(db, profile, preset_id, character_list=False, *, optional=False):
-    base = preset_id // 100 * 100
-    local = base in LOCAL_PARTY_BASES and not outside_fixed_slots(base, preset_id)
-    group = current_group(db, character_list, allow_fresh=local)
-    matches = [p for p in group["Presets"] if isinstance(p, dict) and p.get("Id") == preset_id]
-    if optional and (not matches or len(matches) == 1 and matches[0].get("Characters") == []):
-        return None
-    if len(matches) != 1 or not integer(matches[0]["Id"], 1):
-        raise ValueError("Saved party preset is missing or ambiguous")
-    validate_members(profile, matches[0].get("Characters"), limit=roster_limit(base))
-    return matches[0]
-
-
-def validate_expedition_preset(db, profile, preset_id):
-    captured = preserved_read(db, "/preset/get-presets") or {}
-    group = captured.get("UserMultiPartyPreset")
-    rows = group.get("Presets") if isinstance(group, dict) else None
-    if not isinstance(rows, list):
-        raise ValueError("Captured Expedition presets are required")
-    presets = [row for row in rows if isinstance(row, dict) and row.get("Id") == preset_id]
-    parties = presets[0].get("Parties") if len(presets) == 1 else None
-    if (
-        not isinstance(parties, list)
-        or len(parties) != 3
-        or not all(isinstance(party, dict) for party in parties)
-    ):
-        raise ValueError("Select a saved three-party Expedition preset")
-    for index, party in enumerate(parties):
-        validate_members(profile, party.get("Characters"), allow_empty=index > 0)
+from .preset_groups import (
+    GEAR_FIELDS,
+    current_group,
+    owned_party_preset,
+    validate_expedition_preset,
+    validate_members,
+    write_group,
+)
+from .preset_groups import create_tables as create_tables
+from .preset_slots import ARENA_PRESET_COUNT as ARENA_PRESET_COUNT
+from .preset_slots import COLOSSEUM_PRESET_COUNT as COLOSSEUM_PRESET_COUNT
+from .preset_slots import DEATH_MATCH_PRESET_COUNT as DEATH_MATCH_PRESET_COUNT
+from .preset_slots import DKA_PRESET_COUNT as DKA_PRESET_COUNT
+from .preset_slots import EVENT_RIFT_PRESET_COUNT as EVENT_RIFT_PRESET_COUNT
+from .preset_slots import (
+    EXPEDITION_PRESET_COUNT,
+    LOCAL_PARTY_BASES,
+    SELECTION_FIELDS,
+    editable_slot,
+    integer,
+    new_definition,
+    outside_fixed_slots,
+    roster_limit,
+)
+from .preset_slots import FIXED_CREATION_COUNTS as FIXED_CREATION_COUNTS
+from .preset_slots import ORBITAL_PRESET_COUNT as ORBITAL_PRESET_COUNT
+from .preset_slots import ORBITAL_PRESET_TYPE as ORBITAL_PRESET_TYPE
+from .preset_slots import RAID_PRESET_COUNT as RAID_PRESET_COUNT
+from .preset_slots import RIFT_PRESET_COUNT as RIFT_PRESET_COUNT
+from .preset_slots import SCARECROW_PRESET_COUNT as SCARECROW_PRESET_COUNT
+from .preset_slots import SINGLE_RAID_PRESET_COUNT as SINGLE_RAID_PRESET_COUNT
+from .preset_slots import STOCK_ORBITAL_PRESET_COUNT as STOCK_ORBITAL_PRESET_COUNT
+from .preset_slots import TETIS_PRESET_COUNT as TETIS_PRESET_COUNT
+from .preset_slots import TETIS_ROSTER_SIZE as TETIS_ROSTER_SIZE
+from .preset_slots import TOWER_PRESET_COUNT as TOWER_PRESET_COUNT
+from .preset_slots import UNEXPLORED_PRESET_COUNT as UNEXPLORED_PRESET_COUNT
+from .preset_slots import local_orbital_slot_count as local_orbital_slot_count
+from .preset_slots import orbital_slot_count as orbital_slot_count
 
 
 def choose_preset(user, preset_id, field, base):
@@ -261,86 +126,6 @@ def set_selected(account, body, operation_id):
             "INSERT INTO preset_selection_requests VALUES(?,?)", (operation_id, encoded)
         )
     return {"User": selection_resource(user)}
-
-
-def local_orbital_slot_count(constants):
-    counts = constants.get("PresetCountS3") if isinstance(constants, dict) else None
-    if isinstance(counts, list) and len(counts) >= ORBITAL_PRESET_TYPE:
-        stock = counts[ORBITAL_PRESET_TYPE - 1]
-        if type(stock) is int and stock in (STOCK_ORBITAL_PRESET_COUNT, ORBITAL_PRESET_COUNT):
-            return ORBITAL_PRESET_COUNT
-    return None
-
-
-def orbital_slot_count(references, *, fallback=None):
-    source = references.directory / "static_data_get.bin"
-    if source.is_file():
-        try:
-            constants = source_tables(references.read_bytes(source.name)).get("constants")
-            if constants is not None:
-                count = local_orbital_slot_count(json.loads(constants[1]))
-                if count is not None:
-                    return count
-        except ValueError:
-            # Older setups may only have the small derived preset catalog.
-            pass
-    path = references.directory / "orbital_preset_catalog.json"
-    if not path.is_file():
-        if fallback is not None:
-            return fallback
-        raise ValueError("Creating an Orbital preset requires a matching external catalog")
-    if path.stat().st_size > 4096:
-        raise ValueError("Invalid Orbital preset catalog")
-    catalog = references.json(path.name)
-    if (
-        not isinstance(catalog, dict)
-        or set(catalog) != {"client", "count"}
-        or catalog["client"] != references.client
-        or not integer(catalog["count"], 1)
-        or catalog["count"] > 100
-    ):
-        raise ValueError("Invalid Orbital preset catalog")
-    return catalog["count"]
-
-
-def new_definition(references, group, incoming, base):
-    count = orbital_slot_count(references) if base == 400 else FIXED_CREATION_COUNTS[base]
-    # The native list builds missing slots from the mode's base ID and uses
-    # Order=999 for an unsaved definition. Existing teams keep their order.
-    if (
-        not base <= incoming["Id"] < base + count
-        or type(incoming["Order"]) is not int
-        or incoming["Order"] != 999
-    ):
-        raise ValueError("Create an unused configured party slot with native empty order")
-    teams = [
-        row
-        for row in group["Presets"]
-        if isinstance(row, dict) and integer(row.get("Id")) and base <= row["Id"] < base + 100
-    ]
-    if (
-        len(teams) >= count
-        or len({row["Id"] for row in teams}) != len(teams)
-        or any(
-            not base <= row["Id"] < base + count
-            or not integer(row.get("Order"))
-            or row["Order"] >= 999
-            for row in teams
-        )
-    ):
-        raise ValueError("Invalid saved slot count or order for this preset mode")
-    order = max((row["Order"] for row in teams), default=-1) + 1
-    if order >= 999:
-        raise ValueError("No supported order remains for a new party preset")
-    return {"Id": incoming["Id"], "Order": order}
-
-
-def write_group(db, group, character_list=False):
-    table = "character_list_preset_state" if character_list else "party_preset_state"
-    db.execute(
-        f"INSERT INTO {table} VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-        (json.dumps(group, separators=(",", ":")),),
-    )
 
 
 def save_party(account, body, operation_id, character_list=False):

@@ -505,6 +505,13 @@ maps, party/preset definitions, heroes/equipment and rewards are untouched.
 
 ## Party presets
 
+[Preset handlers](../guardian_tales/teams/presets.py) coordinate selection,
+saving and deletion. [Slot rules](../guardian_tales/teams/preset_slots.py)
+define roster limits, creation order and mode-specific slot counts.
+[Preset groups](../guardian_tales/teams/preset_groups.py) read and write saved
+teams and validate ownership. Raid and Orbital Lift allow players to edit and
+select existing teams beyond the creation limit for new slots.
+
 See [preset slots and ordering](reference-data.md#preset-slots-and-ordering)
 for the complete mode table, including separate Rift, Event Rift and Unexplored
 Expedition teams. The examples below cover selected request paths.
