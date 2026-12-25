@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Opt-in fresh raid views, combat-loading trial and external season selection."""
+"""Local Guild Raid entry, menus and practice battle requests."""
 
-import argparse
-import json
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 
-from guardian_tales.content.reference import ReferenceData
 from guardian_tales.content.regions import timezone_for
-from guardian_tales.runtime.state_lock import StateLock
 
 from .guild_menu import own_guild
+from .raid_catalog import CATALOG as CATALOG
+from .raid_catalog import SELECTION as SELECTION
+from .raid_catalog import find_season, integer, load_catalog, load_selection, selected_season
+from .raid_catalog import validate_attacks as validate_attacks
+from .raid_catalog import validate_season as validate_season
+from .raid_selection import SELECTION_LOCK as SELECTION_LOCK
+from .raid_selection import RaidSelectionChanged as RaidSelectionChanged
+from .raid_selection import main as main
+from .raid_selection import publish_selection as publish_selection
+from .raid_selection import select_season as select_season
 
 ENTRY_ROUTE = "/guild-raid2/enter"
 START_STAGE = "/guild-raid2/start-stage"
@@ -38,226 +42,6 @@ MENU_READ_ROUTES = (
     CLAIM_REWARDS,
     BATTLE_INFOS,
 )
-CATALOG = "guild_raid_entry_catalog.json"
-SELECTION = "guild_raid_selection.json"
-SELECTION_LOCK = ".raid_season.lock"
-
-
-def integer(value, minimum=1):
-    return type(value) is int and minimum <= value <= 0x7FFFFFFF
-
-
-def load_catalog(references):
-    path = references.directory / CATALOG
-    if not path.is_file() or path.stat().st_size > 256 * 1024:
-        raise ValueError("Local raid entry requires an explicit matching season catalog")
-    value = references.json(CATALOG)
-    if (
-        not isinstance(value, dict)
-        or set(value)
-        != {
-            "client",
-            "fresh_local",
-            "default_season_id",
-            "seasons",
-            "daily_entries",
-            "max_retry",
-            "play_time_ms",
-        }
-        or value["client"] != references.client
-        or value["fresh_local"] is not True
-        or not integer(value["default_season_id"])
-        or not integer(value["daily_entries"])
-        or value["daily_entries"] > 100
-        or not integer(value["max_retry"], 0)
-        or value["max_retry"] > 100
-        or not integer(value["play_time_ms"])
-        or value["play_time_ms"] > 3600000
-    ):
-        raise ValueError("Invalid local raid season policy")
-    seasons = value["seasons"]
-    if not isinstance(seasons, list) or not 1 <= len(seasons) <= 1000:
-        raise ValueError("Invalid local raid season list")
-    for season in seasons:
-        validate_season(season)
-    ids = {s["season_id"] for s in seasons}
-    if len(ids) != len(seasons) or value["default_season_id"] not in ids:
-        raise ValueError("Duplicate raid seasons or unknown default season")
-    return value
-
-
-def validate_season(value):
-    if (
-        not isinstance(value, dict)
-        or set(value) != {"season_id", "boss_set", "round_set", "period", "bosses", "first_round"}
-        or any(not integer(value[k]) for k in ("season_id", "boss_set", "round_set"))
-    ):
-        raise ValueError("Invalid local raid season")
-    period, bosses, first = (value[k] for k in ("period", "bosses", "first_round"))
-    if not isinstance(period, dict) or set(period) != {"from", "to"}:
-        raise ValueError("Invalid local raid season period")
-    try:
-        dates = [datetime.fromisoformat(period[k]) for k in ("from", "to")]
-        if any(d.tzinfo is None or d.utcoffset() is None for d in dates) or dates[0] >= dates[1]:
-            raise ValueError("Invalid local raid season period")
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Invalid local raid season period") from exc
-    if (
-        not isinstance(bosses, list)
-        or len(bosses) != 4
-        or any(
-            not isinstance(b, dict)
-            or set(b) != {"slot", "id", "stage_id"}
-            or any(not integer(b[k]) for k in b)
-            for b in bosses
-        )
-        or sorted(b["slot"] for b in bosses) != [1, 2, 3, 4]
-        or len({b["id"] for b in bosses}) != 4
-        or not isinstance(first, dict)
-        or set(first) != {"number", "score", "buff_level", "boss_hp_bar"}
-        or type(first["number"]) is not int
-        or first["number"] != 1
-        or any(not integer(first[k]) for k in ("score", "boss_hp_bar"))
-        or not integer(first["buff_level"], 0)
-    ):
-        raise ValueError("Invalid local raid boss or first-round catalog")
-
-
-def selected_season(references, catalog=None):
-    catalog = load_catalog(references) if catalog is None else catalog
-    season_id = catalog["default_season_id"]
-    selection = load_selection(references)
-    if selection is not None:
-        season_id = selection["season_id"]
-    return find_season(catalog, season_id, selection)
-
-
-def validate_attacks(attacks):
-    if (
-        not isinstance(attacks, list)
-        or len(attacks) != 4
-        or any(value is not None and not integer(value) for value in attacks)
-    ):
-        raise ValueError("Expected four Raid ATK choices (null for automatic)")
-
-
-def load_selection(references):
-    from .raid_static import MANIFEST_KEYS, validate_manifest
-
-    path = references.directory / SELECTION
-    if path.exists():
-        if not path.is_file() or path.stat().st_size > 1024:
-            raise ValueError("Invalid local raid selection file")
-        selection = references.json(SELECTION)
-        if (
-            not isinstance(selection, dict)
-            or set(selection) - {"rotation_tables", "custom_season", "custom_attacks"}
-            not in ({"client", "season_id"}, {"client", "season_id"} | MANIFEST_KEYS)
-            or selection["client"] != references.client
-            or not integer(selection["season_id"])
-        ):
-            raise ValueError("Invalid local raid selection")
-        if MANIFEST_KEYS <= selection.keys():
-            validate_manifest(selection)
-        if "rotation_tables" in selection and (
-            selection["rotation_tables"] is not True or not MANIFEST_KEYS <= selection.keys()
-        ):
-            raise ValueError("Invalid local Raid rotation flag")
-        if "custom_attacks" in selection:
-            if "custom_season" not in selection:
-                raise ValueError("ATK choices require a custom Raid rotation")
-            validate_attacks(selection["custom_attacks"])
-        if "custom_season" in selection:
-            custom = selection["custom_season"]
-            validate_season(custom)
-            if (
-                not selection.get("rotation_tables")
-                or custom["season_id"] != selection["season_id"]
-            ):
-                raise ValueError("Invalid local Raid rotation selection")
-        return selection
-    return None
-
-
-def find_season(catalog, season_id, selection=None):
-    if integer(season_id):
-        for season in catalog["seasons"]:
-            if season["season_id"] == season_id:
-                if selection is not None and selection["season_id"] == season_id:
-                    return selection.get("custom_season", season)
-                return season
-    raise ValueError("Unknown local raid season; use raid-season list")
-
-
-class RaidSelectionChanged(ValueError):
-    """A browser submitted a selection based on an older Raid revision."""
-
-
-def select_season(
-    references,
-    season_id=None,
-    *,
-    lineup=None,
-    hp_per_bar=None,
-    expected_revision=None,
-    attacks=None,
-):
-    if attacks is not None:
-        if lineup is None:
-            raise ValueError("ATK choices require a custom Raid rotation")
-        validate_attacks(attacks)
-    if hp_per_bar is not None and (lineup is None or not integer(hp_per_bar)):
-        raise ValueError("Custom Raid HP per bar must be a positive 32-bit integer")
-    catalog = load_catalog(references)
-    if lineup is None:
-        season = find_season(catalog, season_id)
-    else:
-        season = min(catalog["seasons"], key=lambda s: s["season_id"])
-    with StateLock(references.directory, filename=SELECTION_LOCK):
-        previous = load_selection(references) or {}
-        if expected_revision is not None and expected_revision != previous.get(
-            "static_data_revision", 0
-        ):
-            raise RaidSelectionChanged(
-                "The Raid selection changed. Reload the panel before applying."
-            )
-        return publish_selection(references, season, lineup, hp_per_bar, previous, attacks=attacks)
-
-
-def publish_selection(references, season, lineup, hp_per_bar, previous, *, attacks=None):
-    from guardian_tales.core.atomic import atomic_replace
-
-    from .raid_static import prepare
-
-    manifest = prepare(
-        references,
-        season,
-        previous.get("static_data_revision", 0),
-        lineup=lineup,
-        attacks=attacks,
-        rotation_tables=previous.get("rotation_tables", False),
-        hp_per_bar=hp_per_bar,
-    )
-    # Publish the immutable static body before atomically switching selection.
-    # The client must reload its tables; SQLite and global time are untouched.
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=references.directory, prefix=".raid-", delete=False
-        ) as stream:
-            temporary = stream.name
-            json.dump(
-                {"client": references.client, "season_id": season["season_id"], **manifest}, stream
-            )
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        atomic_replace(temporary, references.directory / SELECTION)
-        temporary = None
-    finally:
-        if temporary is not None:
-            os.unlink(temporary)
-    return manifest.get("custom_season", season)
 
 
 def utc_now():
@@ -430,70 +214,3 @@ def enter(account, request):
         "RoundExp": 0,
         "AddedItems": [],
     }
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Select fresh local raid content without rewards")
-    commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("list", "set", "custom"):
-        command = commands.add_parser(action)
-        command.add_argument("--reference-dir", help="Same reference directory as the backend")
-        if action == "set":
-            command.add_argument("season_id", type=int)
-        elif action == "custom":
-            command.add_argument("lineup", help="Four comma-separated boss and element pairs")
-            command.add_argument(
-                "--hp-per-bar", type=int, help="Practice HP per bar for all four bosses"
-            )
-    args = parser.parse_args(argv)
-    references = ReferenceData(args.reference_dir)
-    try:
-        if args.action in ("set", "custom"):
-            from .guild_war_static import SELECTION as WAR_SELECTION
-
-            if args.action == "custom":
-                from .raid_custom import parse_lineup
-
-                lineup = parse_lineup(args.lineup)
-                season = select_season(references, lineup=lineup, hp_per_bar=args.hp_per_bar)
-            else:
-                season = select_season(references, args.season_id)
-            result = {
-                "selected_season_id": season["season_id"],
-                "apply": "Fully close and reopen the game so its static tables reload; reconnect is insufficient",
-                "scope": "The selected Raid is active on the local calendar. Combat is experimental.",
-            }
-            if (references.directory / WAR_SELECTION).exists():
-                result["scope"] = "Selected lineup is available for off-season Raid practice"
-                result["visibility"] = (
-                    "Open Guild Raid from the Guild menu while Guild War is active"
-                )
-            if args.action == "custom":
-                result["lineup"] = [
-                    f"{boss.title()} ({element.title()})" for boss, element in lineup
-                ]
-                result["hp_per_bar"] = season["first_round"]["boss_hp_bar"]
-        else:
-            catalog = load_catalog(references)
-            selection = load_selection(references)
-            selected = selection["season_id"] if selection else catalog["default_season_id"]
-            find_season(catalog, selected)
-            print("Selected  Season  Boss set  Original regional period")
-            for season in sorted(catalog["seasons"], key=lambda s: s["season_id"]):
-                marker = "*" if season["season_id"] == selected else " "
-                if marker == "*" and selection and "custom_season" in selection:
-                    season = selection["custom_season"]
-                    marker = "* custom"
-                period = season["period"]
-                print(
-                    f"{marker:>8}  {season['season_id']:>6}  {season['boss_set']:>8}  "
-                    f"{period['from']} - {period['to']}"
-                )
-            if selection is not None and "static_data_sha256" in selection:
-                print("Local calendar prepared. Fully restart the game after each selection.")
-            else:
-                print("Calendar not prepared. Run raid-season set ID, then fully restart the game.")
-            return
-    except (ValueError, OSError, TypeError, KeyError, RuntimeError) as error:
-        parser.error(str(error))
-    print(json.dumps(result, indent=2))

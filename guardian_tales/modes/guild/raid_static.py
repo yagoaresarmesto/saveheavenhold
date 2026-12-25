@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Prepare local Raid calendar and boss data from immutable external tables."""
 
-import base64
 import hashlib
 import json
 import os
@@ -24,10 +23,12 @@ from guardian_tales.content.static_tables import source_tables as source_tables
 from guardian_tales.core.atomic import atomic_replace
 from guardian_tales.runtime.packet_reader import MAX_PACKET
 
+from .raid_catalog import MANIFEST_KEYS, load_selection, validate_season
+from .raid_catalog import validate_manifest as validate_manifest
+
 LOCAL_FROM = "2000-01-01T00:00:00+00:00"
 LOCAL_TO = "2099-12-24T23:59:59+00:00"
 LOCAL_REWARD_UNTIL = "2099-12-31T23:59:59+00:00"
-MANIFEST_KEYS = {"static_data_sha256", "static_data_checksum", "static_data_revision"}
 
 
 def prepare(
@@ -86,7 +87,6 @@ def prepare(
             if name in items
         }
     if lineup is not None:
-        from .guild_raid import validate_season
         from .raid_custom import (
             SANDY_CARRYOVER_MARKER,
             add_sandy_carryover_event,
@@ -194,30 +194,9 @@ def prepare(
     return manifest
 
 
-def validate_manifest(selection):
-    sha256 = selection["static_data_sha256"]
-    checksum = selection["static_data_checksum"]
-    revision = selection["static_data_revision"]
-    if (
-        not isinstance(sha256, str)
-        or len(sha256) != 64
-        or any(c not in "0123456789abcdef" for c in sha256)
-    ):
-        raise ValueError("Invalid local raid static body digest")
-    try:
-        valid_checksum = (
-            isinstance(checksum, str) and len(base64.b64decode(checksum, validate=True)) == 32
-        )
-    except ValueError:
-        valid_checksum = False
-    if not valid_checksum or type(revision) is not int or not 1 <= revision <= 0x7FFFFFFF:
-        raise ValueError("Invalid local raid static checksum or revision")
-
-
 def bootstrap_override(references, filename, request):
     if filename not in ("static_data_get.bin", "static_data_check.bin"):
         return None
-    from .guild_raid import load_selection
 
     selection = load_selection(references)
     if selection is None or not MANIFEST_KEYS <= selection.keys():

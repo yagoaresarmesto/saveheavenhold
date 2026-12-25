@@ -159,6 +159,14 @@ index of the verified stock tables. Its key is the full compressed catalog.
 Custom Raid lineups use their own published tables. Each report still reads
 the current mode settings and account progress.
 
+[Guild Raid](../guardian_tales/modes/guild/guild_raid.py) handles menu and
+battle requests. The [catalog reader](../guardian_tales/modes/guild/raid_catalog.py)
+validates seasons, saved selections and static manifests. The web panel and
+`raid-season` command use the same [selection code](../guardian_tales/modes/guild/raid_selection.py).
+Under the selection lock, it checks the requested revision, asks the
+[static data builder](../guardian_tales/modes/guild/raid_static.py) to publish
+the new tables, then atomically replaces the selection file.
+
 On first opening the web inventory, the panel uses the same verified item
 definitions for display and for the equipment picker. The picker follows the
 stock evolution chains even when the save has local item variants.

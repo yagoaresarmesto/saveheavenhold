@@ -31,7 +31,9 @@ from guardian_tales.modes.guild.guild_raid import (
     SELECTION,
     START_STAGE,
     UPDATE_STATUS,
+    RaidSelectionChanged,
     load_catalog,
+    load_selection,
     main,
     select_season,
     selected_season,
@@ -331,12 +333,31 @@ class GuildRaidTests(unittest.TestCase):
                 raise OSError("synthetic selection publication failure")
             return original_replace(source, destination)
 
-        with patch("guardian_tales.modes.guild.guild_raid.os.replace", side_effect=fail_selection):
+        with patch("guardian_tales.core.atomic.os.replace", side_effect=fail_selection):
             with self.assertRaises(OSError):
                 select_season(self.references, 2)
         self.assertEqual((self.root / SELECTION).read_bytes(), original)
         self.assertEqual(selected_season(self.references)["season_id"], 1)
         self.assertFalse(list(self.root.glob(".raid-*")))
+
+    def test_stale_selection_keeps_published_files_and_allows_retry_after_reload(self):
+        select_season(self.references, 1, expected_revision=0)
+        first = load_selection(self.references)
+        select_season(self.references, 2, expected_revision=first["static_data_revision"])
+        published = {p.name: p.read_bytes() for p in self.root.glob("guild_raid_*")}
+        with self.assertRaises(RaidSelectionChanged):
+            select_season(self.references, 1, expected_revision=first["static_data_revision"])
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.root.glob("guild_raid_*")}, published
+        )
+        self.assertEqual(selected_season(self.references)["season_id"], 2)
+
+        current = load_selection(self.references)
+        select_season(self.references, 1, expected_revision=current["static_data_revision"])
+        self.assertEqual(selected_season(self.references)["season_id"], 1)
+        self.assertGreater(
+            load_selection(self.references)["static_data_revision"], current["static_data_revision"]
+        )
 
     def test_invalid_saved_selection_is_rejected_instead_of_silently_defaulting(self):
         for value in (
