@@ -21,6 +21,20 @@ flowchart LR
 
 ## Launcher and dashboard startup
 
+Both desktop launchers use the controller in
+[ui.py](../guardian_tales/launcher/ui.py). Windows starts it directly.
+The [macOS launcher](../experiments/macos-launcher/preview.py) subclasses it
+to customize device discovery, session handling and updates. Shared Play and
+Setup controls live in [layout.py](../guardian_tales/launcher/layout.py),
+with feedback and file pickers in [dialogs.py](../guardian_tales/launcher/dialogs.py).
+
+[profiles.py](../guardian_tales/launcher/profiles.py) reads the region marker,
+resolves profile paths and loads the platform-specific session and settings.
+[setup.py](../guardian_tales/launcher/setup.py) handles content and save transfers.
+It shares [APK selection and validation](../guardian_tales/launcher/packages.py)
+with [session.py](../guardian_tales/launcher/session.py), which manages the
+running services and emulator connection.
+
 The Windows and macOS launchers start the backend and resource server.
 The backend starts its own dashboard. Developers can also start the standalone
 dashboard with `inventory-panel`. The two dashboards serve both game modes and

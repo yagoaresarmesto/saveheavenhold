@@ -20,11 +20,30 @@ from guardian_tales.content.content_pack import (
     safe_name,
 )
 from guardian_tales.content.versions import installed_version, is_kr, manifest_version
+from guardian_tales.launcher.packages import apk_files
 from guardian_tales.runtime.service_control import active_services
 from guardian_tales.runtime.state_lock import StateLock
 
 ACCOUNT_DATABASE = "server.sqlite3"
 ACCOUNT_CHECK = "Checking account integrity"
+
+
+def discover_drive_files(folder):
+    manifests, saves = [], []
+    for directory, subdirs, names in os.walk(folder):
+        subdirs[:] = [
+            s for s in subdirs if s not in ("AssetBundles", "resources", "reference", "Player data")
+        ]
+        if len(Path(directory).relative_to(folder).parts) >= 4:
+            subdirs.clear()
+        for name in names:
+            if name == "content-manifest.json":
+                manifests.append(Path(directory) / name)
+            elif name.lower().startswith("guardian-tales-save-import-") and name.lower().endswith(
+                ".zip"
+            ):
+                saves.append(Path(directory) / name)
+    return manifests, saves
 
 
 def _preflight(manifest, stage, save, info=None):
@@ -355,7 +374,6 @@ def install_content(
 
 def install_dump(folder, apks, destination, *, progress=None, replace=False, expected_kr=None):
     from guardian_tales.content.dump_import import game_directory, prepare_dump
-    from guardian_tales.launcher.session import apk_files
 
     if replace or expected_kr is not None:
         game_files = game_directory(folder)

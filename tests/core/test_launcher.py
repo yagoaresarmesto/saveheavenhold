@@ -355,6 +355,21 @@ class LauncherViewTests(unittest.TestCase):
             ui.render()
             self.assertFalse(ui.region_button.instate(["disabled"]))
 
+    def test_failed_region_write_keeps_the_current_session_and_selection(self):
+        ui = self.empty_launcher()
+        ui.switch_region("KR")
+        session = ui.session
+        marker = ui.region_file.read_bytes()
+        with (
+            patch.object(Path, "replace", side_effect=PermissionError("read-only profile")),
+            patch("guardian_tales.launcher.ui.messagebox.showerror") as error,
+        ):
+            ui.switch_region("Global")
+        error.assert_called_once_with("Change region", "read-only profile", parent=ui.root)
+        self.assertIs(ui.session, session)
+        self.assertEqual(ui.region, "KR")
+        self.assertEqual(ui.region_file.read_bytes(), marker)
+
     def test_auto_region_only_shows_switcher_for_two_verified_installs(self):
         from guardian_tales.content.versions import client_identity
 
@@ -600,6 +615,36 @@ class LauncherViewTests(unittest.TestCase):
             self.assertEqual(ui.selector["text"], "Server only")
             for event in root.tk.splitlist(root.tk.call("after", "info")):
                 root.after_cancel(event)
+
+
+class LauncherProfileTests(unittest.TestCase):
+    def test_region_marker_takes_precedence_and_rejects_unknown_labels(self):
+        from guardian_tales.launcher import profiles
+
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        marker = home / "launcher-region.json"
+        profiles.write_settings(marker, {"base": "KR", "active": "Global"})
+        self.assertEqual(profiles.initial_regions(home, marker), ("KR", "Global"))
+        for base, active in (("KR", "unknown"), ("unknown", "Global")):
+            profiles.write_settings(marker, {"base": base, "active": active})
+            with self.assertRaisesRegex(ValueError, "Invalid launcher region"):
+                profiles.initial_regions(home, marker)
+
+    def test_drive_discovery_skips_large_content_and_existing_player_data(self):
+        from guardian_tales.launcher.setup import discover_drive_files
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        manifest = folder / "content-manifest.json"
+        save = folder / "a/b/c/d/guardian-tales-save-import-1.ZIP"
+        save.parent.mkdir(parents=True)
+        manifest.touch()
+        save.touch()
+        for name in ("AssetBundles", "resources", "reference", "Player data", "a/b/c/d/e"):
+            excluded = folder / name
+            excluded.mkdir()
+            (excluded / manifest.name).touch()
+            (excluded / save.name).touch()
+        self.assertEqual(discover_drive_files(folder), ([manifest], [save]))
 
 
 class MuMuDiscoveryTests(unittest.TestCase):
