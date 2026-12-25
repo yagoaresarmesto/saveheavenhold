@@ -23,7 +23,7 @@ from .content_pack import (
     new_directory,
     resource_name,
 )
-from .versions import BUILDS, client_identity, initial_zip, is_kr, package_name
+from .versions import BUILDS, CLIENTS, client_identity, initial_zip, is_kr, package_name
 
 ONDEMAND = "AssetBundles/Android/ondemand/"
 
@@ -62,13 +62,15 @@ def inspect_apks(paths, *, expected_version=None):
             row = dump_codec.apk_manifest(archive.read("AndroidManifest.xml"))
             split = row.get("split", "")
             version = next(
-                (v for v, code in BUILDS.items() if code == row.get("versionCode")), None
+                (
+                    v
+                    for v, build in CLIENTS.items()
+                    if build.code == row.get("versionCode")
+                    and build.distribution.package == row.get("package")
+                ),
+                None,
             )
-            if (
-                version is None
-                or row.get("package") != package_name(version)
-                or row.get("versionName", version if split else None) != version
-            ):
+            if version is None or row.get("versionName", version if split else None) != version:
                 raise ValueError(
                     "Unsupported APK: select a supported Global or Korean base APK and its splits."
                 )
@@ -260,7 +262,7 @@ def prepare_dump(selection, apk_paths, output, *, progress=None):
     if is_kr(version):
         from .kr_dump import KoreanSnapshot
 
-        snapshot = KoreanSnapshot(source)
+        snapshot = KoreanSnapshot(source, version)
         snapshot.add_supplements(files)
         expected = {}
     else:
@@ -403,7 +405,7 @@ def _finish(output, installed, paths, version, maps, missing, alternatives, prog
     refs = {p.name: metadata(p) for p in reference.iterdir()}
     manifest = {
         "format": FORMAT,
-        "content_id": f"{'kr' if is_kr(version) else 'global'}-{version}-device-dump",
+        "content_id": f"{CLIENTS[version].distribution.channel}-{version}-device-dump",
         "client": client_identity(version),
         "parts": [],
         "expand": [],

@@ -4,7 +4,7 @@
 import hashlib
 import json
 
-from .summon_pickup import HERO
+from .summon_pickup import HERO, supports_pickup
 
 
 def load_selection_catalog(references):
@@ -51,7 +51,7 @@ def load_selection_catalog(references):
                 raise ValueError("Invalid summon-selection service dates or versions")
         ids.add(row["Id"])
         origins.add(row["CharacterOriginId"])
-    if references.client["version"] == "3.58.0":
+    if supports_pickup(references):
         rows = [r for r in rows if r["CharacterOriginId"] != HERO]
     checksum = (
         "local-selection-"

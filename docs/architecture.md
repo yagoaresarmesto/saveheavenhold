@@ -81,6 +81,39 @@ scripts, stylesheets and lazy imports from rendered pages. Run the
 [browser checks](../tests/README.md#optional-dashboard-browser-checks) to
 exercise the controls and verify that modules execute in Chromium.
 
+## Android client versions
+
+[versions.py](../guardian_tales/content/versions.py) maps each supported game
+version to a `ClientBuild`. Its distribution owns the Android package, app ID,
+region names, service key, time zone and CDN channel. The Android version code,
+resource build and optional compatibility settings belong to each release.
+The launcher version is independent of these game versions.
+
+The importer reads the game version from `assetbundle-version` and matches each
+APK by package and version code. The base APK must also declare the matching
+version name. The KR importer checks the corresponding `Offline_<version>`
+snapshot, including its resource version and CDN path. Both desktop launchers
+keep one save per region. Switching builds within a region keeps the same profile.
+
+### Adding another KR build
+
+1. Confirm the game version, APK package and code, resource build and offline
+   snapshot against the supplied client. Add a `CLIENTS` entry using the Korean
+   distribution. Keep the resource build as a string, including leading zeroes.
+   The game version must be unique across distributions because the resource
+   folder identifies the client by version alone.
+2. Review the static table layout, KR response framing, regional release rules
+   and optional compatibility settings. Enable derived Orbital floors only for
+   verified catalogs. The pickup collaboration ID selects a specific supported
+   event. Guild War and Expedition unlock thresholds and solo dungeon limits
+   are gameplay policy and stay independent of the installed version.
+3. Keep the existing entries and the legacy default. `KR_VERSION` is the fallback
+   for an empty or incomplete KR profile. Installed clients use their manifests.
+4. Add the build to the [contract tests](../tests/content/test_versions.py),
+   exercise a real import with the matching APKs and check both profiles.
+   Record device results separately from synthetic tests in the
+   [KR compatibility notes](korean-client.md).
+
 ## Preparing gameplay catalogs
 
 During content import, [dump_import](../guardian_tales/content/dump_import.py)

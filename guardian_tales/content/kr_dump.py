@@ -7,7 +7,7 @@ import re
 
 from .content_pack import resource_name
 from .static_tables import MAX_PACKET, compress, decode, record_bytes, records
-from .versions import KR_VERSION, cdn_path
+from .versions import cdn_path, is_kr
 
 REQUIRED = {
     "heroes",
@@ -48,9 +48,11 @@ def normalize(body):
 
 
 class KoreanSnapshot:
-    def __init__(self, source):
+    def __init__(self, source, version):
+        if not is_kr(version):
+            raise ValueError("A Korean client version is required.")
         self.cache = source.parent / "cache"
-        self.root = source.parent.parent / ("Offline_" + KR_VERSION)
+        self.root = source.parent.parent / ("Offline_" + version)
         if self.root.is_symlink() or self.cache.is_symlink():
             raise ValueError("Use a local snapshot and game cache.")
         if _read(self.root, "assetbundle-version", 4096) != _read(
@@ -60,13 +62,13 @@ class KoreanSnapshot:
         info = json.loads(_read(self.root, "app-info.json", 65536))["Body"]["AppInfoData"]
         meta = json.loads(_read(self.root, "live_api.json", 65536))
         if (
-            meta["version"] != KR_VERSION
+            meta["version"] != version
             or meta["request"]["api"] != "/static-data/get"
             or meta["host"] != "kr-api.live.guardiantales.com"
-            or info["ForceUpdateVersion"] != "v" + KR_VERSION
-            or not info["CdnAddress"].endswith(cdn_path(KR_VERSION))
+            or info["ForceUpdateVersion"] != "v" + version
+            or not info["CdnAddress"].endswith(cdn_path(version))
         ):
-            raise ValueError("Select the Korean 3.59.0 snapshot for this build.")
+            raise ValueError(f"Select the Korean {version} snapshot for this build.")
         self.checksum = meta["body_sha256"]
 
     def add_supplements(self, files):

@@ -198,7 +198,7 @@ def draw_characters(account, request, operation_id, regular=False):
         category: [int(i) for i, r in heroes.items() if r["category"] == category]
         for category in CATEGORIES
     }
-    if account.references.client["version"] == "3.58.0":
+    if summon_pickup.supports_pickup(account.references):
         pools["Unique"] = [spec for spec in pools["Unique"] if spec != summon_pickup.HERO]
         if not regular and summon_pickup.HERO in selected:
             raise ValueError("Select five available wishlist heroes before drawing")

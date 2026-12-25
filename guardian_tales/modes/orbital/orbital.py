@@ -6,7 +6,7 @@ import json
 from functools import lru_cache
 
 from guardian_tales.content.static_tables import source_tables
-from guardian_tales.content.versions import KR_VERSION, manifest_version
+from guardian_tales.content.versions import build_for, manifest_version
 from guardian_tales.core.limits import MAX_REVISION
 from guardian_tales.runtime.packet_reader import MAX_PACKET
 from guardian_tales.teams.presets import integer, owned_party_preset
@@ -111,7 +111,7 @@ def validated_floors(ids):
 def installed_floor_data(manifest_path, source, manifest_mtime, source_mtime):
     # The modification times invalidate the derived list when a pack is replaced.
     manifest = json.loads(manifest_path.read_bytes())
-    if manifest_version(manifest) not in ("3.58.0", KR_VERSION):
+    if not build_for(manifest_version(manifest)).derive_orbital_floors:
         raise ValueError("This pack requires explicit Orbital catalogs")
     declared = manifest.get("references")
     record = declared.get(source.name) if isinstance(declared, dict) else None

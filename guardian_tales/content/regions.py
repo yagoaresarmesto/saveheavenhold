@@ -2,17 +2,17 @@
 """Select a regional field without changing the other services in a shared table."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
-from .versions import is_kr
+from . import versions
 
-GLOBAL = "KakaoGlobal"
-KOREA = "KakaoKorea"
-KST = timezone(timedelta(hours=9))
+GLOBAL = versions.GLOBAL.service
+KOREA = versions.KOREA.service
+KST = versions.KOREA.zone
 
 
 def service_key(version):
-    return KOREA if is_kr(version) else GLOBAL
+    return versions.build_for(version).distribution.service
 
 
 def service_for(references):
@@ -27,7 +27,7 @@ def regional_value(value, service=GLOBAL):
 
 def service_timezone(service):
     # The existing Europe fixtures use UTC for timestamps without an offset.
-    return KST if service == KOREA else timezone.utc
+    return KST if service == KOREA else versions.GLOBAL.zone
 
 
 def timezone_for(references):

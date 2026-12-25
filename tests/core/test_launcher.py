@@ -141,6 +141,23 @@ class LauncherViewTests(unittest.TestCase):
             self.assertEqual((ui.session.state / "server.sqlite3").read_bytes(), b"kr")
             self.assertEqual(json.loads(ui.region_file.read_text())["active"], "KR")
 
+    def test_kr_profile_uses_installed_version_and_keeps_repair_available(self):
+        from guardian_tales.content import versions
+
+        ui = self.empty_launcher()
+        content = ui.profile_path("KR") / "local/client-data"
+        content.mkdir(parents=True)
+        manifest = content / "content-manifest.json"
+        manifest.write_text("{")
+        session, _, _ = ui.load_profile("KR")
+        self.assertEqual(session.cert.name, "client-tls-kr")
+        build = versions.ClientBuild(999, versions.KOREA, "00012")
+        with patch.dict(versions.CLIENTS, {"9.99.0": build}):
+            manifest.write_text(json.dumps({"client": versions.client_identity("9.99.0")}))
+            session, _, _ = ui.load_profile("KR")
+            self.assertEqual(session.client_version, "9.99.0")
+            self.assertEqual(session.cert.name, "client-tls-kr")
+
     def test_packaged_windows_launcher_still_offers_the_upstream_updater(self):
         from guardian_tales.launcher.ui import Launcher
 

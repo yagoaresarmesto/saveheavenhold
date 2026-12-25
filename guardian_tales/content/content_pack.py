@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 from .assets import ResourceLibrary
-from .versions import BUILDS, DEFAULT_VERSION, initial_zip, is_kr, manifest_version
+from .versions import BUILDS, CLIENTS, DEFAULT_VERSION, initial_zip, manifest_version
 
 FORMAT = "guardian-tales-content-v1"
 MAX_PART_BYTES = 1_900_000_000
@@ -268,7 +268,7 @@ def build(reference_dir, resource_roots, output, content_id):
             "version": version,
             "version_code": BUILDS[version],
             "market": "googleplay",
-            "region": "Korea" if is_kr(version) else "Europe",
+            "region": CLIENTS[version].distribution.name,
         },
         "parts": parts,
         "payload": payload,

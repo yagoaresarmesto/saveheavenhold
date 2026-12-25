@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from guardian_tales.accounts.snapshots import is_imported
 from guardian_tales.content.static_tables import source_tables
+from guardian_tales.content.versions import build_for
 from guardian_tales.core.limits import INT_MAX, MAX_REVISION
 from guardian_tales.core.validation import integer
 from guardian_tales.modes.guild.punchking_season import timestamp
@@ -123,8 +124,12 @@ def _catalog(path, stamp, size):
     )
 
 
+def supports_pickup(references):
+    return build_for(references.client["version"]).pickup_collaboration == COLLABORATION
+
+
 def _for_version(references):
-    if references is None or references.client["version"] != "3.58.0":
+    if references is None or not supports_pickup(references):
         return None
     path = references.directory / "static_data_get.bin"
     if not path.is_file():

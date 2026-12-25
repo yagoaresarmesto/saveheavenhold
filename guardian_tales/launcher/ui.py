@@ -16,7 +16,7 @@ from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
 
 from guardian_tales.content.content_pack import check
-from guardian_tales.content.versions import KR_VERSION, installed_version, is_kr, package_name
+from guardian_tales.content.versions import KOREA, KR_VERSION, installed_version, is_kr
 from guardian_tales.launcher import updates
 from guardian_tales.launcher.appearance import (
     BG,
@@ -346,7 +346,15 @@ class Launcher:
         if not isinstance(settings, dict):
             raise ValueError("Invalid launcher settings.")
         if label == "KR":
+            # Keep the KR certificate directory even while Setup repairs an incomplete profile.
             session.client_version = KR_VERSION
+            try:
+                version = installed_version(session.content)
+            except (OSError, ValueError):
+                pass
+            else:
+                if is_kr(version):
+                    session.client_version = version
         return session, settings_path, settings
 
     def switch_region(self, label):
@@ -1099,7 +1107,7 @@ class Launcher:
         apk_dir = next(
             (
                 path
-                for path in (dump / "APKs", dump / "apk", dump / package_name(KR_VERSION) / "APKs")
+                for path in (dump / "APKs", dump / "apk", dump / KOREA.package / "APKs")
                 if path.is_dir()
             ),
             dump,
