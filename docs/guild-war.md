@@ -524,6 +524,15 @@ The cache contained a date in month/day/year form after selecting English.
 Their causal relationship is not established. No client preference was changed,
 and the empty view remains unresolved while battle testing continues.
 
+## Static data and stage catalogs
+
+Within `guardian_tales/modes/guild/`, `guild_war_static.py` coordinates selection
+locking, revision checks and publication. `guild_war_overlay.py` prepares the
+regional calendar, practice rules and compressed tables in memory.
+`guild_war_stages.py` caches immutable castle and stage data. Callers that use
+the saved selection go through `guild_war_static.py` so the prepared file is
+verified before a cached result can be used.
+
 ## Cooperative loading performance
 
 After testing the defense variants, the user reported that cooperative defense

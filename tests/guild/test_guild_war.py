@@ -14,7 +14,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from guardian_tales.content.versions import client_identity
 from guardian_tales.modes.guild import guild_war_actions as actions
+from guardian_tales.modes.guild import guild_war_stages
 from guardian_tales.modes.guild.guild_raid import CATALOG as RAID_CATALOG
 from guardian_tales.modes.guild.guild_raid import SELECTION as RAID_SELECTION
 from guardian_tales.modes.guild.guild_raid import select_season
@@ -342,6 +344,36 @@ class GuildWarTests(unittest.TestCase):
         (self.root / SELECTION).unlink()
         self.assertIsNone(bootstrap_override(self.ref, "static_data_get.bin", None))
         self.assertEqual(base_body(self.ref), parent)
+
+    def test_korean_overlay_renews_at_kst_midnight_and_leaves_global_dates_intact(self):
+        self.ref.client = client_identity("3.59.0")
+        self.now = datetime(2026, 11, 18, 14, 59, 59, tzinfo=timezone.utc)
+        first = enable(self.ref, phase=4, defend_castle=2, round_mode="prep")
+        midnight = datetime(2026, 11, 17, 15, tzinfo=timezone.utc)
+        self.assertEqual(first["period"]["from"], midnight.isoformat())
+        self.now = midnight + timedelta(days=7) - timedelta(seconds=1)
+        bootstrap_override(self.ref, "static_data_get.bin", None)
+        self.assertEqual(load_selection(self.ref), first)
+        self.now += timedelta(seconds=1)
+        body = bootstrap_override(self.ref, "static_data_get.bin", None)
+        renewed = load_selection(self.ref)
+        self.assertEqual(renewed["period"]["from"], first["period"]["to"])
+        for key in ("phase", "defend_castle", "round_mode"):
+            self.assertEqual(renewed[key], first[key])
+
+        before = records(decode(self.original))[1]
+        after = records(decode(body))[1]
+        old = json.loads(before["seasondate"][1])["EventPeriod"]
+        new = json.loads(after["seasondate"][1])["EventPeriod"]
+        for was, row in zip(old, new, strict=True):
+            for key in ("From", "To"):
+                self.assertEqual(row[key]["KakaoGlobal"], was[key]["KakaoGlobal"])
+                if row["Id"] == 5500001:
+                    self.assertEqual(row[key]["KakaoKorea"], renewed["period"][key.lower()])
+        versions = json.loads(after["unlockfeature"][1])[-1]["VersionFrom"]
+        self.assertEqual(versions["KakaoKorea"], "v3.59")
+        self.assertEqual(versions["KakaoGlobal"], "v9.99")
+        self.assertEqual(self.source.read_bytes(), self.original)
 
     def test_single_mode_feature_acknowledgment_changes_only_client_bit_126_without_rewards_or_writes(
         self,
@@ -1027,13 +1059,11 @@ class GuildWarTests(unittest.TestCase):
                 offense_stage_ids(self.ref, selection)
 
     def test_fortress_siege_catalog_cache_reuses_content_and_retains_phase_and_season_guards(self):
-        from guardian_tales.modes.guild import guild_war_static
-
         selection = enable(self.ref, phase=3)
         castle_specs(self.ref, selection)
-        guild_war_static._offense_stage_ids.cache_clear()
-        self.addCleanup(guild_war_static._offense_stage_ids.cache_clear)
-        with patch("guardian_tales.modes.guild.guild_war_static.decode", wraps=decode) as decoder:
+        guild_war_stages.offense_stage_ids.cache_clear()
+        self.addCleanup(guild_war_stages.offense_stage_ids.cache_clear)
+        with patch.object(guild_war_stages, "decode", wraps=decode) as decoder:
             first = offense_stage_ids(self.ref, selection)
             self.assertEqual(offense_stage_ids(self.ref, selection), first)
             self.assertEqual(decoder.call_count, 1)
@@ -1434,10 +1464,8 @@ class GuildWarTests(unittest.TestCase):
 
     def test_castle_catalog_cache_keeps_responses_isolated_and_decodes_matching_body_once(self):
         selection = enable(self.ref, phase=3)
-        from guardian_tales.modes.guild import guild_war_static
-
-        guild_war_static._castle_specs.cache_clear()
-        with patch("guardian_tales.modes.guild.guild_war_static.decode", wraps=decode) as decoder:
+        guild_war_stages.castle_rows.cache_clear()
+        with patch.object(guild_war_stages, "decode", wraps=decode) as decoder:
             first = castle_specs(self.ref, selection)
             first[1]["Grade"] = 99
             first.pop(2)
@@ -1777,15 +1805,13 @@ class GuildWarTests(unittest.TestCase):
     def test_cooperative_catalog_reuses_decoding_across_battles_without_sharing_mutable_results(
         self,
     ):
-        from guardian_tales.modes.guild import guild_war_static
-
         profile = self.install()
         selection = enable(self.ref, phase=2)
-        guild_war_static._cooperative_stage_ids.cache_clear()
-        self.addCleanup(guild_war_static._cooperative_stage_ids.cache_clear)
+        guild_war_stages.cooperative_stage_ids.cache_clear()
+        self.addCleanup(guild_war_stages.cooperative_stage_ids.cache_clear)
         self.db.execute("PRAGMA query_only=ON")
         before, writes = list(self.db.iterdump()), self.db.total_changes
-        with patch("guardian_tales.modes.guild.guild_war_static.decode", wraps=decode) as decoder:
+        with patch.object(guild_war_stages, "decode", wraps=decode) as decoder:
             stages = cooperative_stage_ids(self.ref, selection)
             stages.clear()
             stages.add(850010002)
@@ -1805,11 +1831,9 @@ class GuildWarTests(unittest.TestCase):
         self.assertEqual(self.db.total_changes, writes)
 
     def test_cooperative_catalog_refreshes_for_new_content_and_validates_season_on_cache_hits(self):
-        from guardian_tales.modes.guild import guild_war_static
-
         selection = enable(self.ref)
-        guild_war_static._cooperative_stage_ids.cache_clear()
-        self.addCleanup(guild_war_static._cooperative_stage_ids.cache_clear)
+        guild_war_stages.cooperative_stage_ids.cache_clear()
+        self.addCleanup(guild_war_stages.cooperative_stage_ids.cache_clear)
         expected = {850030005, 850040001}
         self.assertEqual(cooperative_stage_ids(self.ref, selection), expected)
         with self.assertRaises(ValueError):
