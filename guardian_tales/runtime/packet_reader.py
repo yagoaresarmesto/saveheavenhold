@@ -2,7 +2,7 @@
 """Offline reader for the observed Guardian Tales 3.57.0 native packet path.
 
 Reads local files only. The outer raw LZ4 wrapper is supported and bounded.
-API JSON and the separate body-level LZ4 encoding are handled by bootstrap.py.
+API JSON and the separate body-level LZ4 encoding are handled by api_json.py.
 """
 
 import argparse

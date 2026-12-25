@@ -70,6 +70,33 @@ class DispatchTests(unittest.TestCase):
             )
             epoch.assert_called_once_with(True)
 
+    def test_reconnect_reuses_operation_id_but_new_login_rotates_it(self):
+        def sign_in_and_act(reconnect):
+            store = bootstrap.GuestStore(self.store.db, REFERENCE_DIR)
+            session = bootstrap.BootstrapSession(store)
+            login = request({"AuthKind": 0, "AccessToken": "local", "Reconnect": reconnect})
+            identity = json.loads(session.handle(login).body)
+            with patch.object(store.account, "enhance_weapon", return_value={}) as enhance:
+                session.handle(request({"Id": 1}, "/item/enhance-weapon"))
+                return identity["Uuid"], enhance.call_args.args[1]
+
+        guest, operation = sign_in_and_act(False)
+        self.assertEqual(sign_in_and_act(True), (guest, operation))
+        next_guest, next_operation = sign_in_and_act(False)
+        self.assertEqual(next_guest, guest)
+        self.assertNotEqual(next_operation, operation)
+
+    def test_pushes_belong_to_one_session_and_are_drained_in_order(self):
+        other = bootstrap.BootstrapSession(self.store)
+        self.session.signed_in = other.signed_in = True
+        route = next(iter(bootstrap.PUSH_MODE_HANDLERS))
+        first, second = object(), object()
+        with patch.dict(bootstrap.PUSH_MODE_HANDLERS, {route: lambda *args: ({}, [first, second])}):
+            self.session.handle(request({}, route))
+        self.assertEqual(other.take_pushes(), ())
+        self.assertEqual(self.session.take_pushes(), (first, second))
+        self.assertEqual(self.session.take_pushes(), ())
+
     def test_variants_keep_their_flags_and_original_routes(self):
         self.session.signed_in = True
         self.session.request_epoch = "session"

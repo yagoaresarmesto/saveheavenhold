@@ -217,8 +217,14 @@ helpers through those game modes. It does not evaluate dynamic imports.
 
 [BootstrapSession](../guardian_tales/runtime/bootstrap.py) checks the packet
 header, registered route and JSON body before enforcing the sign-in requirement.
-Only `PRE_SIGN_IN_ROUTES` can run before sign-in. Dispatch order matters when
-more than one handler knows a route.
+The [route tables](../guardian_tales/runtime/bootstrap_routes.py) define which
+requests are registered, which can run before sign-in and which local handlers
+are read-only. The [JSON helpers](../guardian_tales/runtime/api_json.py) decode
+request bodies and preserve the sequence ID in replies.
+
+[Game mode dispatch](../guardian_tales/runtime/mode_dispatch.py) runs in two
+steps around the imported account checks. Dispatch order matters when more
+than one handler knows a route.
 
 1. Account previews and local handlers run first. This includes live collection
    reads, even when an imported snapshot has saved collection data.
@@ -227,8 +233,10 @@ more than one handler knows a route.
    empty object. Only a missing response permits dispatch to continue.
 3. The remaining game modes and lobby run before account actions and reads.
    The session retains pending pushes and the last Colosseum opponents.
-4. Static data, server information, announcements and sign-in use their own
-   response formats. Unsupported operations still raise a packet error.
+4. [Static responses](../guardian_tales/runtime/static_response.py) apply
+   content overrides in order, then prepare the KR wire format when required.
+   Server information, announcements and sign-in retain their own response
+   formats. Unsupported operations still raise a packet error.
 
 [Account actions](../guardian_tales/runtime/account_actions.py) receive the
 request body and a callback that resolves the operation ID only when required.
@@ -236,6 +244,11 @@ Retries use the same request epoch and sequence number. Only `UNHANDLED` permits
 fallback to account reads. A JSON null result is a completed action.
 
 ## Account lifecycle
+
+[GuestStore](../guardian_tales/runtime/guest.py) owns the local identity, regional
+clock and request epoch. Reconnecting reuses the saved epoch. A fresh sign-in
+starts a new one. The connection's sign-in flag and queued messages belong to
+its BootstrapSession.
 
 1. The database creates one local UUID and an empty account template.
 2. Platform sign-in/sign-up issues credentials from this instance's own signing

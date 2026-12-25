@@ -140,8 +140,9 @@ client methods so contributors can investigate calls that their own playthroughs
 have yet to send.
 
 Each package can develop its handler, fixture and focused packet tests in its
-own branch. Coordinate the final wiring in `guardian_tales/runtime/bootstrap.py`
-and `tests/groups.json`, which all packages may need to edit. For a state-changing
+own branch. Register game routes in `guardian_tales/runtime/bootstrap_routes.py`
+and tests in `tests/groups.json`. Check [dispatch order](../architecture.md#game-request-dispatch)
+before adding a special handler in `guardian_tales/runtime/mode_dispatch.py`. For a state-changing
 call, verify the reply through normal signed dispatch and confirm persistence,
 reconnect and retry behavior on a throwaway save. Record any calendar, catalog
 or client asset dependency with the result.
