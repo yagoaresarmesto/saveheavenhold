@@ -132,3 +132,58 @@ def train_characters(account, request, operation_id, *, free=False):
             (json.dumps(profile, separators=(",", ":")),),
         )
     return {"User": user, "UserRecord": record}
+
+
+def initial_knight_training(account, request, *, free=False):
+    """Apply the observed post-Inn knight level 1-to-2 tutorial once.
+
+    Experiences contains deltas, not target totals. This narrow operation
+    deliberately rejects other amounts until general training contracts and
+    retry semantics have been implemented.
+    """
+    if (
+        not isinstance(request, dict)
+        or set(request) != {"Experiences"}
+        or not isinstance(request["Experiences"], dict)
+        or set(request["Experiences"]) != {"1"}
+        or type(request["Experiences"]["1"]) is not int
+        or request["Experiences"]["1"] != 37
+    ):
+        raise ValueError("Only the initial knight tutorial's 37-experience upgrade is implemented")
+    profile = account.profile()
+    user, progress, record = profile["User"], profile["UserProgress"], profile["UserRecord"]
+    if (
+        account.needs_prologue()
+        or not progress["StageStates"].get(str(FIRST_STAGE_ID), 0) & STAGE_CLEARED
+    ):
+        raise ValueError("Complete Inn before its knight training tutorial")
+    knight = next((c for c in user["Characters"] if c["Id"] == 1), None)
+    if knight is None or knight["CharacterId"] not in (1, 2):
+        raise ValueError("The starting knight is missing")
+    trained = account.db.execute(
+        "SELECT experience FROM first_knight_training WHERE character_id=1"
+    ).fetchone()
+    if trained:
+        if trained != (37,) or knight["Experience"] < 37:
+            raise ValueError("Knight tutorial receipt does not match the saved character")
+        return {"User": user, "UserRecord": record}
+    if knight["Experience"] != 0:
+        raise ValueError("The initial knight upgrade requires level 1 and 37 available experience")
+    # The pinned APK displayed 37 for this tutorial and sent that delta.
+    # It derives the displayed level from the character's Experience.
+    if not free:
+        experience = next(asset for asset in user["Assets"] if asset["Id"] == 70004)
+        if experience["Amount"] < 37:
+            raise ValueError("The initial knight upgrade requires 37 available experience")
+        experience["Amount"] -= 37
+    knight["Experience"] = 37
+    record["AddCharacterExperienceAmount"] += 37
+    record["Cas"] += 1
+    user["Cas"] += 1
+    with hero_transaction(account.db):
+        account.db.execute("INSERT INTO first_knight_training VALUES(1,37)")
+        account.db.execute(
+            "UPDATE local_account SET profile=? WHERE id=1",
+            (json.dumps(profile, separators=(",", ":")),),
+        )
+    return {"User": user, "UserRecord": record}

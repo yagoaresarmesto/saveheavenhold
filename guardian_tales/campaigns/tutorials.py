@@ -6,6 +6,11 @@ catalog allows other known UI acknowledgments after Inn is cleared. Recording
 a tutorial flag does not execute its actions, award rewards or advance stages.
 """
 
+import json
+
+from guardian_tales.accounts.snapshots import is_imported
+from guardian_tales.campaigns.campaign import FIRST_STAGE_ID, STAGE_CLEARED
+
 # The observed Inn completion and subsequent world-map intro both require Inn's
 # saved clear flag. Acknowledging them does not advance stages or grant rewards.
 POST_INN_TUTORIALS = (200, 2019)
@@ -60,3 +65,52 @@ PASSIVE_HELP_TUTORIALS = {
     1042: "SlimeJuiceFollowerPage",
     1044: "UnexploredExpeditionEventUI",
 }
+
+
+def mark_tutorial(account, request, war_guides):
+    """Persist known UI acknowledgments, keeping gameplay changes separate."""
+    allowed = (
+        set(PASSIVE_HELP_TUTORIALS)
+        | set(POST_INN_TUTORIALS)
+        | catalog_tutorial_ids(account.references)
+        | war_guides
+    )
+    if (
+        not isinstance(request, dict)
+        or not isinstance(request.get("tutorialIds"), list)
+        or not 1 <= len(request["tutorialIds"]) <= 8
+        or any(type(value) is not int or value not in allowed for value in request["tutorialIds"])
+    ):
+        raise ValueError(
+            "Only tutorial IDs from the configured catalog or built-in help are supported"
+        )
+    if is_imported(account.db) and any(
+        value not in PASSIVE_HELP_TUTORIALS and value not in war_guides
+        for value in request["tutorialIds"]
+    ):
+        raise ValueError("Imported accounts accept only passive help or enabled War lobby guides")
+    profile = account.profile()
+    progress = profile["UserProgress"]
+    if account.needs_prologue():
+        raise ValueError("Finish local account creation before recording tutorials")
+    if (
+        any(
+            value not in PASSIVE_HELP_TUTORIALS and value not in war_guides
+            for value in request["tutorialIds"]
+        )
+        and not progress["StageStates"].get(str(FIRST_STAGE_ID), 0) & STAGE_CLEARED
+    ):
+        raise ValueError("Complete Inn before acknowledging its completion tutorial")
+    changed = False
+    for tutorial in request["tutorialIds"]:
+        if tutorial not in progress["Tutorials"]:
+            progress["Tutorials"].append(tutorial)
+            changed = True
+    if changed:
+        progress["Cas"] += 1
+        with account.db:
+            account.db.execute(
+                "UPDATE local_account SET profile=? WHERE id=1",
+                (json.dumps(profile, separators=(",", ":")),),
+            )
+    return {"UserProgress": progress}

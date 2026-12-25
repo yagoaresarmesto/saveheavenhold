@@ -94,6 +94,29 @@ class ChapterProgressTests(unittest.TestCase):
         self.db.commit()
         self.store.account.start_stage({"StageId": FIRST_STAGE_ID})
 
+    def test_quest_and_challenge_retries_preserve_each_other_after_reopening(self):
+        self.enter_first_phase()
+        account = self.store.account
+        quest = {"StageId": FIRST_STAGE_ID, "QuestId": 27, "StageCustom": None}
+        checkpoint = quest | {"InnerProgress": 1}
+        claim = {"missionIds": [200]}
+        account.start_quest(quest)
+        reward = account.claim_challenge_missions(claim)
+        account.progress_quest(checkpoint)
+        saved = account.profile()
+        self.assertEqual(saved["UserMission"]["ChallengeClaimed"]["200"], 1)
+        self.assertEqual(saved["UserProgress"]["QuestProgresses"][0]["InnerProgress"], 1)
+
+        reopened = GuestStore(self.db).account
+        reopened.progress_quest(checkpoint)
+        retry = reopened.claim_challenge_missions(claim)
+        self.assertEqual(retry["AddedItems"], reward["AddedItems"])
+        self.assertEqual(
+            reopened.read("/mission/get-user-mission")["UserMission"], saved["UserMission"]
+        )
+        self.assertEqual(reopened.profile(), saved)
+        self.assertFalse(self.db.in_transaction)
+
     def test_purple_coins_retry_overlap_restart_and_native_progress_bytes(self):
         self.enter_first_phase()
         body = {

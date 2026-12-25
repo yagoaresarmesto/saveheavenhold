@@ -1,86 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Persistent new local guest and read-only empty social/collection state.
-
-The account starts empty; the client creates its own temporary prologue party.
-Completion creates one knight and the two selected starting weapon slots. No
-reference player's inventory, balance, progress or credentials are included.
-Campaign battle results and most reward-changing operations remain unimplemented.
-"""
+"""Local account lifecycle and entry points for game requests and offline editors."""
 
 import json
 
-from guardian_tales.campaigns import story_interactions, story_loot, story_rewards, story_world_pass
-from guardian_tales.campaigns.campaign import (
-    CHARGED_STAMINA,
-    FIRST_CHAPTER_CODE,
-    FIRST_CLEAR_GEMS,
-    FIRST_STAGE_ID,
-    FIRST_STAGE_PICKUPS,
-    FIRST_STAGE_STAMINA,
-    FREE_GEMS,
-    RESERVE_STAMINA,
-    STAGE_CLEARED,
-    STAGE_OPENED,
-    STAGE_UNLOCKED,
-    encode_stage_progress,
-    initial_stage_progresses,
-)
-from guardian_tales.campaigns.campaign_complete import campaign_test_enabled
-from guardian_tales.campaigns.completion import complete_catalog_stage, completion_custom
+from guardian_tales.campaigns import quest_progress, stages, story_loot, tutorials
 from guardian_tales.campaigns.discovery import discover_substage
 from guardian_tales.campaigns.monsters import record_defeated_monsters
-from guardian_tales.campaigns.story import (
-    enter_story_stage,
-    leave_story_stage,
-    load_story_catalog,
-    open_eligible_stages,
-    refresh_collectibles,
-    stage_catalog_for,
-)
-from guardian_tales.campaigns.story_data import load as load_native_story
-from guardian_tales.campaigns.story_data import stage_quest
-from guardian_tales.campaigns.story_handles import stage_handles
-from guardian_tales.campaigns.story_quests import ROUTES as STORY_QUEST_ROUTES
-from guardian_tales.campaigns.story_quests import apply_custom, open_stages, save_profile
-from guardian_tales.campaigns.story_quests import handle as handle_story_quest
-from guardian_tales.campaigns.tutorials import (
-    PASSIVE_HELP_TUTORIALS,
-    POST_INN_TUTORIALS,
-    catalog_tutorial_ids,
-)
+from guardian_tales.campaigns.story import load_story_catalog, open_eligible_stages
 from guardian_tales.content.reference import ReferenceData
-from guardian_tales.heroes import (
-    hero_awakening,
-    hero_blessing,
-    hero_evolution,
-    hero_limit_break,
-    hero_myth,
-    hero_reset,
-    training_room,
-)
-from guardian_tales.heroes.characters import hero_transaction, new_character
-from guardian_tales.heroes.hero_equipment import ALL_ROUTES as HERO_EQUIPMENT_ROUTES
+from guardian_tales.heroes.characters import new_character
 from guardian_tales.heroes.hero_equipment import change as change_hero_equipment
 from guardian_tales.heroes.imported_training import train as train_imported_characters
-from guardian_tales.heroes.training import train_characters
-from guardian_tales.heroes.training_room import ROUTE as TRAINING_ROOM_ENTRY
-from guardian_tales.heroes.training_room import enter as enter_training_room
-from guardian_tales.inventory import (
-    inventory_expansion,
-    merch_enhance,
-    mystery_evolution,
-    selection_box,
-    weapon_evolution,
-)
-from guardian_tales.inventory.item_extract import ROUTE as ITEM_EXTRACT_ROUTE
+from guardian_tales.heroes.training import initial_knight_training, train_characters
 from guardian_tales.inventory.item_extract import extract as extract_items
-from guardian_tales.inventory.item_lock import ROUTES as ITEM_LOCK_ROUTES
 from guardian_tales.inventory.item_lock import change as change_item_locks
-from guardian_tales.inventory.item_sell import ROUTE as ITEM_SELL_ROUTE
 from guardian_tales.inventory.item_sell import sell as sell_items
 from guardian_tales.inventory.items import inventory_item
 from guardian_tales.inventory.jewel_decompose import decompose as decompose_jewels
-from guardian_tales.inventory.jewel_socket import ROUTES as JEWEL_SOCKET_ROUTES
 from guardian_tales.inventory.jewel_upgrade import upgrade as upgrade_jewel
 from guardian_tales.inventory.relic_options import change_or_apply as change_or_apply_relic_options
 from guardian_tales.inventory.weapon_engrave import engrave as engrave_weapon
@@ -90,243 +26,36 @@ from guardian_tales.inventory.weapon_option_lock import change_locks as change_w
 from guardian_tales.inventory.weapon_options import (
     change_or_apply as change_or_apply_weapon_options,
 )
-from guardian_tales.modes import colosseum
-from guardian_tales.modes.expedition import coop_coins
 from guardian_tales.modes.guild import guild_meteor
-from guardian_tales.modes.guild.guild_menu import GUILD_MENU_ROUTES
-from guardian_tales.modes.guild.guild_menu import read as read_guild_menu
-from guardian_tales.modes.guild.guild_meteor import ROUTE as METEOR_ENTRY
-from guardian_tales.modes.guild.guild_meteor import enter as enter_guild_meteor
-from guardian_tales.modes.guild.guild_raid import END_STAGE as RAID_STAGE_EXIT_ROUTE
-from guardian_tales.modes.guild.guild_raid import MENU_READ_ROUTES as RAID_MENU_READ_ROUTES
-from guardian_tales.modes.guild.guild_raid import RANKING_ROUTES as RAID_RANKING_ROUTES
-from guardian_tales.modes.guild.guild_raid import START_STAGE as RAID_STAGE_ENTRY_ROUTE
-from guardian_tales.modes.guild.guild_raid import end_stage as exit_raid_stage
-from guardian_tales.modes.guild.guild_raid import enter as enter_guild_raid
-from guardian_tales.modes.guild.guild_raid import menu_read as read_raid_menu
-from guardian_tales.modes.guild.guild_raid import rankings as guild_raid_rankings
-from guardian_tales.modes.guild.guild_raid import start_stage as enter_raid_stage
-from guardian_tales.modes.guild.guild_war import ABANDON as GUILD_WAR_ABANDON
-from guardian_tales.modes.guild.guild_war import CASTLE_DETAIL as GUILD_WAR_CASTLE_DETAIL
-from guardian_tales.modes.guild.guild_war import CASTLES as GUILD_WAR_CASTLES
-from guardian_tales.modes.guild.guild_war import COIN_RANKING as GUILD_WAR_COIN_RANKING
-from guardian_tales.modes.guild.guild_war import END_COOP as GUILD_WAR_END_COOP
-from guardian_tales.modes.guild.guild_war import END_MULTI as GUILD_WAR_END_MULTI
-from guardian_tales.modes.guild.guild_war import GUILD_SUMMARY as GUILD_WAR_GUILD_SUMMARY
-from guardian_tales.modes.guild.guild_war import RANKING as GUILD_WAR_RANKING
-from guardian_tales.modes.guild.guild_war import RECORDS as GUILD_WAR_RECORDS
-from guardian_tales.modes.guild.guild_war import ROUTE as GUILD_WAR_ENTRY
-from guardian_tales.modes.guild.guild_war import START_COOP as GUILD_WAR_START_COOP
-from guardian_tales.modes.guild.guild_war import START_MULTI as GUILD_WAR_START_MULTI
-from guardian_tales.modes.guild.guild_war import UNLOCK as GUILD_WAR_UNLOCK
-from guardian_tales.modes.guild.guild_war import abandon_stage as abandon_guild_war_stage
-from guardian_tales.modes.guild.guild_war import battle_records as guild_war_battle_records
-from guardian_tales.modes.guild.guild_war import castle_detail as guild_war_castle_detail
-from guardian_tales.modes.guild.guild_war import castle_infos as guild_war_castle_infos
-from guardian_tales.modes.guild.guild_war import coin_rankings as guild_war_coin_rankings
-from guardian_tales.modes.guild.guild_war import end_coop as end_guild_war_coop
-from guardian_tales.modes.guild.guild_war import end_multi as end_guild_war_multi
-from guardian_tales.modes.guild.guild_war import enter as enter_guild_war
-from guardian_tales.modes.guild.guild_war import guild_summary as guild_war_guild_summary
 from guardian_tales.modes.guild.guild_war import lobby_guide_ids as guild_war_lobby_guide_ids
-from guardian_tales.modes.guild.guild_war import rankings as guild_war_rankings
-from guardian_tales.modes.guild.guild_war import start_coop as start_guild_war_coop
-from guardian_tales.modes.guild.guild_war import start_multi as start_guild_war_multi
-from guardian_tales.modes.guild.guild_war import unlock as unlock_guild_war
-from guardian_tales.modes.tetis import tetis_presets
-from guardian_tales.rewards import attendance, equipment_book, festival_missions, offline_ads
+from guardian_tales.rewards import attendance, initial_claims
 from guardian_tales.rewards.beginner import claim_beginner
-from guardian_tales.rewards.challenges import claim_challenges
-from guardian_tales.rewards.festival_shop import check_not_redeemable, redeem_points
-from guardian_tales.rewards.guardian_pass import pass_view as guardian_pass_view
+from guardian_tales.rewards.festival_shop import redeem_points
 from guardian_tales.rewards.hero_knowledge import claim_hero_knowledge
 from guardian_tales.rewards.imported_hero_knowledge import claim as claim_imported_hero_knowledge
-from guardian_tales.rewards.live_event_rewards import enroll_scheduled_events
-from guardian_tales.rewards.live_events import enter as enter_live_events
-from guardian_tales.rewards.missions import (
-    FIRST_HERO_CHALLENGE_GEMS,
-    FIRST_HERO_CHALLENGE_GROUP,
-    FIRST_HERO_CHALLENGE_STEP,
-)
-from guardian_tales.rewards.passes import (
-    FIRST_FESTIVAL_LEVEL,
-    FIRST_FESTIVAL_POINTS,
-    FIRST_FESTIVAL_SEASON,
-    FIRST_PASS_LEVEL,
-    FIRST_PASS_SEASON,
-    FIRST_PASS_STAMINA,
-)
 from guardian_tales.rewards.stamina_purchase import purchase_stamina
 from guardian_tales.rewards.stamina_regen import charge_stamina
 from guardian_tales.settlement.basecamp import harvest as harvest_basecamp
 from guardian_tales.settlement.mastery import upgrade as upgrade_guardian_mastery
 from guardian_tales.settlement.mastery_reset import reset as reset_guardian_mastery
 from guardian_tales.settlement.village import harvest as harvest_village
-from guardian_tales.settlement.village_dispatch import PREPARE as VILLAGE_DISPATCH_PREPARE
 from guardian_tales.settlement.village_gift import receive as receive_village_gift
 from guardian_tales.settlement.village_obstacle import remove as remove_village_obstacle
 from guardian_tales.summons.summon_draw import draw_characters
-from guardian_tales.summons.summon_payment import CHARACTER_ROUTE, WEAPON_ROUTE
-from guardian_tales.summons.summon_pickup import check_pickup_exchange
-from guardian_tales.summons.summon_selection import select_characters
-from guardian_tales.summons.weapon_selection import ROUTE as WEAPON_SELECTION_ROUTE
-from guardian_tales.summons.weapon_selection import select as select_summon_weapons
-from guardian_tales.summons.weapon_summon import ROUTE as WEAPON_SUMMON_ROUTE
 from guardian_tales.summons.weapon_summon import draw as draw_weapons
 from guardian_tales.teams.party_members import save as save_party_members
-from guardian_tales.teams.preset_order import ROUTE as PRESET_REORDER_ROUTE
 from guardian_tales.teams.preset_order import reorder as reorder_party_presets
 from guardian_tales.teams.presets import delete_existing as delete_existing_preset
 from guardian_tales.teams.presets import save_party as save_party_preset
 from guardian_tales.teams.presets import set_selected as set_selected_preset
 
-from . import schema
-from .account_name import ROUTE as ACCOUNT_NAME_ROUTE
+from . import routes, schema
 from .account_name import change as change_account_name
 from .account_name import valid_name
-from .my_room import ROUTE as MY_ROOM_ENTRY
-from .my_room import enter as enter_my_room
-from .portrait_frame import ROUTE as PORTRAIT_FRAME_ROUTE
 from .portrait_frame import select as select_portrait_frame
-from .profile_badge import ROUTE as PROFILE_BADGE_ROUTE
-from .profile_badge import select as select_profile_badge
-from .profile_card import read as read_profile_card
-from .representative_character import ROUTE as REPRESENTATIVE_CHARACTER_ROUTE
 from .representative_character import select as select_representative_character
+from .routes import ACCOUNT_ROUTES as ACCOUNT_ROUTES
 from .snapshots import is_imported
-
-ACCOUNT_ROUTES = (
-    "/auth/fetch-account",
-    "/user/get-user-profile-card",
-    *colosseum.ROUTES,
-    MY_ROOM_ENTRY,
-    TRAINING_ROOM_ENTRY,
-    training_room.JOIN,
-    training_room.LEAVE,
-    training_room.REACTIVATE,
-    training_room.REACTIVATE_V2,
-    REPRESENTATIVE_CHARACTER_ROUTE,
-    ACCOUNT_NAME_ROUTE,
-    inventory_expansion.ROUTE,
-    PORTRAIT_FRAME_ROUTE,
-    PROFILE_BADGE_ROUTE,
-    "/user/save-party-member/v2",
-    *HERO_EQUIPMENT_ROUTES,
-    hero_reset.ROUTE,
-    *hero_blessing.ROUTES,
-    hero_awakening.ROUTE,
-    hero_awakening.RECALL,
-    hero_evolution.ROUTE,
-    hero_limit_break.ROUTE,
-    hero_myth.ROUTE,
-    "/guild/list-item-request",
-    *GUILD_MENU_ROUTES,
-    attendance.GUILD_ROUTE,
-    METEOR_ENTRY,
-    GUILD_WAR_ENTRY,
-    GUILD_WAR_ABANDON,
-    GUILD_WAR_CASTLES,
-    GUILD_WAR_CASTLE_DETAIL,
-    GUILD_WAR_GUILD_SUMMARY,
-    GUILD_WAR_START_COOP,
-    GUILD_WAR_END_COOP,
-    GUILD_WAR_START_MULTI,
-    GUILD_WAR_END_MULTI,
-    GUILD_WAR_RECORDS,
-    GUILD_WAR_RANKING,
-    GUILD_WAR_COIN_RANKING,
-    GUILD_WAR_UNLOCK,
-    "/guild-raid2/enter",
-    RAID_STAGE_ENTRY_ROUTE,
-    RAID_STAGE_EXIT_ROUTE,
-    *RAID_MENU_READ_ROUTES,
-    *RAID_RANKING_ROUTES,
-    "/chat/guild-history/v2",
-    "/chat/listen-channel",
-    "/collection/list-all",
-    "/collection/list-new",
-    "/collection/claim-hero-knowledge-all",
-    "/heavenholdfarm/collection-all",
-    "/pasture/collection-all",
-    "/friend2/enter",
-    "/friend2/recommend",
-    "/friend2/has-changes",
-    "/mission/get-user-mission",
-    "/mission/claim-beginner-all",
-    "/mission/claim-challenge-all",
-    "/mission/claim-challenge-all-step",
-    "/ad/init-inbox",
-    "/guardian-pass/enter",
-    "/guardian-pass/claim-all",
-    "/festival-pass/enter",
-    "/live-event/enter",
-    "/festival-pass/claim-all",
-    festival_missions.ROUTE,
-    "/festival-pass/check-not-redeemable",
-    "/festival-pass/redeem-point-rewards",
-    coop_coins.ROUTE,
-    "/user/exchange-summon-pickup-ticket",
-    "/user/charge-stamina-by-gem",
-    "/user/charge-stamina",
-    "/summon/set-select-character",
-    WEAPON_SELECTION_ROUTE,
-    "/summon/select-character",
-    CHARACTER_ROUTE,
-    WEAPON_ROUTE,
-    WEAPON_SUMMON_ROUTE,
-    "/preset/set-selected-preset",
-    "/preset/set-presets",
-    tetis_presets.SAVE,
-    tetis_presets.DELETE,
-    "/preset/delete-preset",
-    PRESET_REORDER_ROUTE,
-    "/lobby-village/harvest-all",
-    "/lobby-village/harvest-basecamp",
-    VILLAGE_DISPATCH_PREPARE,
-    "/lobby-village/receive-gift",
-    "/lobby-village/remove-obstacle",
-    "/item/enhance-weapon",
-    merch_enhance.ROUTE,
-    *mystery_evolution.ROUTES,
-    selection_box.ROUTE,
-    *weapon_evolution.ROUTES,
-    *ITEM_LOCK_ROUTES,
-    ITEM_SELL_ROUTE,
-    ITEM_EXTRACT_ROUTE,
-    "/item/decompose-jewel",
-    *JEWEL_SOCKET_ROUTES,
-    "/item/upgrade-jewel",
-    "/item/upgrade-jewel-from-relic",
-    "/item/limitbreak-weapon/v2",
-    "/item/change-options",
-    "/item/apply-options",
-    "/item/engrave-weapon",
-    "/item/change-lock-options",
-    "/item/change-relic-options/v2",
-    "/item/apply-relic-options",
-    "/user/guardian-mastery-level-up",
-    "/user/reset-guardian-mastery-level",
-    "/stage/get-stage-progresses",
-    "/stage/start-stage",
-    "/stage/start-quest",
-    "/stage/progress-quest",
-    *STORY_QUEST_ROUTES,
-    *story_interactions.ROUTES,
-    *story_rewards.ROUTES,
-    *story_world_pass.ROUTES,
-    "/stage/pick-stage-coins",
-    "/stage/beat-monsters",
-    "/stage/pick-stage-item",
-    "/stage/open-treasure",
-    "/stage/interact-substage-item",
-    "/stage/end-stage",
-    "/user/mark-tutorial",
-    "/user/add-character-experience",
-    "/auth/check-name",
-    "/auth/sign-name",
-    "/auth/sign-up/v2",
-    "/user/claim-daily-attendance",
-)
 
 
 def valid_prologue_info(info):
@@ -436,161 +165,17 @@ class AccountStore:
 
     def start_stage(self, request):
         """Enter a configured story stage, retaining the original first-phase fallback."""
-        catalog = stage_catalog_for(self, request)
-        if catalog is not None:
-            return enter_story_stage(self, request, catalog)
-        if (
-            not isinstance(request, dict)
-            or type(request.get("StageId")) is not int
-            or request["StageId"] != FIRST_STAGE_ID
-        ):
-            raise ValueError("Stage entry is implemented only for the first story phase")
-        if self.needs_prologue():
-            raise ValueError("Complete the local prologue before entering a story phase")
-        profile = self.profile()
-        user, progress = profile["User"], profile["UserProgress"]
-        state = progress["StageStates"].get(str(FIRST_STAGE_ID), 0)
-        if not state & STAGE_UNLOCKED:
-            assets = {asset["Id"]: asset for asset in user["Assets"]}
-            charged, reserve = assets[CHARGED_STAMINA], assets[RESERVE_STAMINA]
-            if charged["Amount"] + reserve["Amount"] < FIRST_STAGE_STAMINA:
-                raise ValueError("Not enough stamina to unlock the first story phase")
-            from_charge = min(charged["Amount"], FIRST_STAGE_STAMINA)
-            from_reserve = FIRST_STAGE_STAMINA - from_charge
-            for asset, amount in ((charged, from_charge), (reserve, from_reserve)):
-                asset["Amount"] -= amount
-                asset["Spent"] += amount
-            progress["StageStates"][str(FIRST_STAGE_ID)] = state | STAGE_OPENED | STAGE_UNLOCKED
-            progress["LastPlayedStageId"] = FIRST_STAGE_ID
-            progress["Cas"] += 1
-            user["Cas"] += 1
-        with self.db:
-            self.db.execute(
-                "INSERT INTO campaign_session VALUES(1,?) ON CONFLICT(id) DO UPDATE SET stage_id=excluded.stage_id",
-                (FIRST_STAGE_ID,),
-            )
-            self.db.execute(
-                "UPDATE local_account SET profile=? WHERE id=1",
-                (json.dumps(profile, separators=(",", ":")),),
-            )
-        return {
-            "User": user,
-            "UserProgress": progress,
-            "StageProgress": self.stage_progress(FIRST_STAGE_ID),
-        }
+        return stages.start_stage(self, request)
 
     def stage_progress(self, stage_id):
-        stores = {}
-        for category, key, value in self.db.execute(
-            "SELECT category,key,value FROM campaign_progress WHERE stage_id=?", (stage_id,)
-        ):
-            stores.setdefault(category, {})[key] = json.loads(value)
-        return encode_stage_progress(stores, story_interactions.stone_count(self.db, stage_id))
+        return stages.stage_progress(self, stage_id)
 
     def chapter_progresses(self, request):
-        if not isinstance(request, dict) or type(request.get("ChapterCode")) is not int:
-            raise ValueError("Malformed chapter progress request")
-        chapter = request["ChapterCode"]
-        progress = self.profile()["UserProgress"]
-        chapters, _, _ = load_native_story(self.references)
-        if chapter in chapters:
-            keys = chapters[chapter]
-            result = {"UserProgress": progress}
-        else:
-            result = initial_stage_progresses(request)
-            catalog = load_story_catalog(self.references)
-            keys = dict.fromkeys(
-                [*result["StageProgresses"], *progress["StageStates"], *(catalog or {})]
-            )
-            if catalog is not None:
-                result["UserProgress"] = progress
-
-        # Campaign test mode initializes the editable local stores from the import.
-        # A regular imported save retains its original bytes, including explicit nulls.
-        saved = {}
-        if not campaign_test_enabled(self.db):
-            row = self.db.execute(
-                "SELECT stage_progresses FROM imported_account WHERE id=1"
-            ).fetchone()
-            if row:
-                saved = json.loads(row[0])
-        result["StageProgresses"] = {
-            key: saved[key] if key in saved else self.stage_progress(int(key)) for key in keys
-        }
-        return result
+        return stages.chapter_progresses(self, request)
 
     def pick_stage_coins(self, request):
         """Collect known stage currencies atomically, once per kind and tilemap key."""
-        if (
-            not isinstance(request, dict)
-            or type(request.get("StageId")) is not int
-            or not isinstance(request.get("Items"), list)
-            or not 1 <= len(request["Items"]) <= 508
-        ):
-            raise ValueError("Malformed story-stage collectible request")
-        stage_id = request["StageId"]
-        specs = FIRST_STAGE_PICKUPS
-        purple_coin = 71000 + stage_id % 1000000 // 10000
-        if stage_id != FIRST_STAGE_ID:
-            stage = load_native_story(self.references)[1].get(str(stage_id), {})
-            purple_coin = stage.get("purple_coin", purple_coin)
-            handles = stage_handles(self.references, stage_id)
-            specs = {
-                purple_coin: (2, set(handles.get("2", {}).values())),
-                70005: (3, set(handles.get("3", {}).values())),
-            }
-        if len(request["Items"]) > sum(len(keys) for _, keys in specs.values()):
-            raise ValueError("Too many collectible records for this story stage")
-        pickups = set()
-        for item in request["Items"]:
-            if (
-                not isinstance(item, dict)
-                or set(item) != {"Id", "ItemId"}
-                or type(item["Id"]) is not int
-                or type(item["ItemId"]) is not int
-            ):
-                raise ValueError("Malformed story-stage collectible")
-            spec = specs.get(item["ItemId"])
-            if spec is None or item["Id"] not in spec[1]:
-                raise ValueError("Unknown story-stage collectible")
-            pickups.add((spec[0], item["Id"], item["ItemId"]))
-        if self.db.execute("SELECT stage_id FROM campaign_session WHERE id=1").fetchone() != (
-            stage_id,
-        ):
-            raise ValueError("Start the phase before collecting its coins")
-        profile = self.profile()
-        user = profile["User"]
-        with self.db:
-            custom_changed = apply_custom(self, profile, stage_id, request.get("StageCustom"))
-            added = {}
-            for category, key, item_id in sorted(pickups):
-                inserted = self.db.execute(
-                    "INSERT OR IGNORE INTO campaign_progress VALUES(?,?,?,?)",
-                    (stage_id, category, key, "true"),
-                ).rowcount
-                if inserted:
-                    added[item_id] = added.get(item_id, 0) + 1
-            if added:
-                assets = {asset["Id"]: asset for asset in user["Assets"]}
-                for item_id, amount in added.items():
-                    if item_id == purple_coin and item_id not in assets:
-                        assets[item_id] = {
-                            "Id": item_id,
-                            "Amount": 0,
-                            "Spent": 0,
-                            "MaxAdj": 0,
-                            "NextCharge": None,
-                        }
-                        user["Assets"].append(assets[item_id])
-                    if item_id not in assets:
-                        raise ValueError("The saved account is missing a collectible asset")
-                    assets[item_id]["Amount"] += amount
-                user["Cas"] += 1
-            if added:
-                refresh_collectibles(self, profile, stage_id)
-            if added or custom_changed:
-                save_profile(self, profile)
-        return {"User": user}
+        return stages.pick_stage_coins(self, request)
 
     def pick_stage_item(self, request):
         return story_loot.pickup(self, request, 4)
@@ -600,268 +185,22 @@ class AccountStore:
 
     def end_stage(self, request):
         """Commit the first phase's clear exit and its first-grade gem reward once."""
-        if (
-            isinstance(request, dict)
-            and request.get("IsClearExit") is False
-            and str(request.get("StageId")) in load_native_story(self.references)[1]
-        ):
-            return leave_story_stage(self, request)
-        if isinstance(request, dict) and request.get("StageId") != FIRST_STAGE_ID:
-            return complete_catalog_stage(self, request)
-        if (
-            not isinstance(request, dict)
-            or type(request.get("StageId")) is not int
-            or request["StageId"] != FIRST_STAGE_ID
-            or request.get("ExitName") != "exit_forest_1_2"
-            or request.get("IsClearExit") is not True
-        ):
-            raise ValueError("Only the first phase's clear exit is implemented")
-        native = load_native_story(self.references)[1]
-        custom = request.get("StageCustom")
-        if str(FIRST_STAGE_ID) in native and isinstance(custom, dict):
-            hit_count, no_damage = completion_custom(
-                {k: custom.get(k) for k in ("HitCount", "NoDamage")}
-            )
-        else:
-            hit_count, no_damage = completion_custom(custom)
-        profile = self.profile()
-        progress, user = profile["UserProgress"], profile["User"]
-        state = progress["StageStates"].get(str(FIRST_STAGE_ID), 0)
-        completed = self.db.execute(
-            "SELECT 1 FROM campaign_completions WHERE stage_id=?", (FIRST_STAGE_ID,)
-        ).fetchone()
-        live = self.db.execute("SELECT stage_id FROM campaign_session WHERE id=1").fetchone() == (
-            FIRST_STAGE_ID,
-        )
-        if completed and not state & STAGE_CLEARED:
-            raise ValueError("Completion receipt does not match the saved phase state")
-        if not completed and (not live or not state & STAGE_UNLOCKED):
-            raise ValueError("Start the phase before completing it")
-        if not state & STAGE_CLEARED:
-            quest = next((q for q in progress["QuestProgresses"] if q["Id"] == 27), None)
-            glove = self.db.execute(
-                "SELECT 1 FROM campaign_item_receipts WHERE stage_id=? AND item_key=?",
-                (FIRST_STAGE_ID, "treasure:mole_glove_box"),
-            ).fetchone()
-            if quest is None or quest["InnerProgress"] < 4 or not glove:
-                raise ValueError("Complete the first phase's initial quest steps and glove chest")
-        with self.db:
-            if live:
-                if str(FIRST_STAGE_ID) in native:
-                    apply_custom(self, profile, FIRST_STAGE_ID, custom)
-                if not state & STAGE_CLEARED:
-                    progress["StageStates"][str(FIRST_STAGE_ID)] = state | STAGE_CLEARED
-                    progress["Cas"] += 1
-                    grant = self.db.execute(
-                        "INSERT OR IGNORE INTO campaign_grade_claims VALUES(?,?)",
-                        (FIRST_STAGE_ID, FIRST_CLEAR_GEMS),
-                    ).rowcount
-                    if grant:
-                        next(asset for asset in user["Assets"] if asset["Id"] == FREE_GEMS)[
-                            "Amount"
-                        ] += FIRST_CLEAR_GEMS
-                        user["Cas"] += 1
-                if not completed:
-                    self.db.execute(
-                        "INSERT INTO campaign_completions VALUES(?,?,?,?)",
-                        (FIRST_STAGE_ID, request["ExitName"], hit_count, no_damage),
-                    )
-                if str(FIRST_STAGE_ID) in native:
-                    refresh_collectibles(self, profile, FIRST_STAGE_ID)
-                open_eligible_stages(profile, native | (load_story_catalog(self.references) or {}))
-                self.db.execute(
-                    "DELETE FROM campaign_session WHERE id=1 AND stage_id=?", (FIRST_STAGE_ID,)
-                )
-                save_profile(self, profile)
-        # StageSpec.Rewards and FailRewards are null for this preserved phase.
-        # The separate grade reward is the 50 free gems shown on first clear.
-        return {
-            "User": user,
-            "UserProgress": progress,
-            "StageState": progress["StageStates"][str(FIRST_STAGE_ID)],
-            "StageProgress": self.stage_progress(FIRST_STAGE_ID),
-            "AddedItems": [],
-        }
+        return stages.end_stage(self, request)
 
     def claim_beginner_missions(self, request):
         return claim_beginner(self, request)
 
     def claim_challenge_missions(self, request, operation_id=None, all_steps=False):
         """Claim configured steps, retaining the legacy first-knight fallback."""
-        if (
-            is_imported(self.db)
-            or all_steps
-            or (self.references.directory / "challenge_mission_catalog.json").is_file()
-            or isinstance(operation_id, str)
-            and self.db.execute(
-                "SELECT 1 FROM challenge_mission_requests WHERE operation_id=?", (operation_id,)
-            ).fetchone()
-        ):
-            return claim_challenges(self, request, operation_id, all_steps)
-        if (
-            not isinstance(request, dict)
-            or set(request) != {"missionIds"}
-            or not isinstance(request["missionIds"], list)
-            or not 1 <= len(request["missionIds"]) <= 32
-            or any(
-                type(value) is not int or value != FIRST_HERO_CHALLENGE_GROUP
-                for value in request["missionIds"]
-            )
-        ):
-            raise ValueError("Only collect-hero challenge group 200's first step is implemented")
-        profile = self.profile()
-        user, mission = profile["User"], profile["UserMission"]
-        if (
-            self.needs_prologue()
-            or len(user["Characters"]) != 1
-            or user["Characters"][0]["CharacterId"] not in (1, 2)
-        ):
-            raise ValueError("This challenge supports only the saved starting knight")
-        key = str(FIRST_HERO_CHALLENGE_GROUP)
-        step = mission["ChallengeClaimed"].get(key, 0)
-        if type(step) is not int or step not in (0, FIRST_HERO_CHALLENGE_STEP):
-            raise ValueError("Later collect-hero challenge steps are not implemented")
-        claimed = self.db.execute(
-            "SELECT rewards FROM challenge_mission_claims WHERE group_id=? AND step=?",
-            (FIRST_HERO_CHALLENGE_GROUP, FIRST_HERO_CHALLENGE_STEP),
-        ).fetchone()
-        if bool(claimed) != (step == FIRST_HERO_CHALLENGE_STEP):
-            raise ValueError("Challenge receipt does not match saved claim progress")
-        if claimed:
-            return {"User": user, "UserMission": mission, "AddedItems": json.loads(claimed[0])}
-        next(a for a in user["Assets"] if a["Id"] == FREE_GEMS)[
-            "Amount"
-        ] += FIRST_HERO_CHALLENGE_GEMS
-        mission["ChallengeClaimed"][key] = FIRST_HERO_CHALLENGE_STEP
-        mission["Cas"] += 1
-        user["Cas"] += 1
-        rewards = [{"Id": 0, "ItemId": FREE_GEMS, "Amount": FIRST_HERO_CHALLENGE_GEMS}]
-        with self.db:
-            self.db.execute(
-                "INSERT INTO challenge_mission_claims VALUES(?,?,?)",
-                (FIRST_HERO_CHALLENGE_GROUP, FIRST_HERO_CHALLENGE_STEP, json.dumps(rewards)),
-            )
-            self.db.execute(
-                "UPDATE local_account SET profile=? WHERE id=1",
-                (json.dumps(profile, separators=(",", ":")),),
-            )
-        return {"User": user, "UserMission": mission, "AddedItems": rewards}
+        return initial_claims.claim_challenge_missions(self, request, operation_id, all_steps)
 
     def claim_guardian_pass(self, request):
         """Grant only season 58's free level-1 reward, with atomic retry receipts."""
-        if request is not None and request != {}:
-            raise ValueError("Guardian Pass reward claim accepts no parameters")
-        profile = self.profile()
-        user, guardian_pass = profile["User"], profile["UserGuardianPass"]
-        season = guardian_pass["SeasonId"]
-        claimed = guardian_pass["Claimed"]
-        if (
-            self.needs_prologue()
-            or type(season) is not int
-            or season not in (0, FIRST_PASS_SEASON)
-            or type(guardian_pass["Experience"]) is not int
-            or guardian_pass["Experience"] != 0
-            or type(guardian_pass["PassType"]) is not int
-            or guardian_pass["PassType"] != 0
-            or guardian_pass.get("PurchasedGoldPass", False) is not False
-            or guardian_pass.get("FreeRewardClaimedList", [])
-            or guardian_pass.get("GoldRewardClaimedList", [])
-            or guardian_pass["Missions"]
-            or set(claimed) != {"Free", "Gold", "Platinum", "ExtraExp"}
-            or any(type(value) is not int for value in claimed.values())
-            or claimed["Free"] not in (0, FIRST_PASS_LEVEL)
-            or any(claimed[key] != 0 for key in ("Gold", "Platinum", "ExtraExp"))
-        ):
-            raise ValueError(
-                "Only the initial free level-1 reward of local season 58 is implemented"
-            )
-        rewards = [{"Id": 0, "ItemId": RESERVE_STAMINA, "Amount": FIRST_PASS_STAMINA}]
-        receipt = self.db.execute(
-            "SELECT rewards FROM guardian_pass_claims WHERE season_id=? AND level=?",
-            (FIRST_PASS_SEASON, FIRST_PASS_LEVEL),
-        ).fetchone()
-        if bool(receipt) != (claimed["Free"] == FIRST_PASS_LEVEL) or (
-            receipt and (season != FIRST_PASS_SEASON or json.loads(receipt[0]) != rewards)
-        ):
-            raise ValueError("Guardian Pass receipt does not match saved claim progress")
-        if not receipt:
-            next(a for a in user["Assets"] if a["Id"] == RESERVE_STAMINA)[
-                "Amount"
-            ] += FIRST_PASS_STAMINA
-            guardian_pass["SeasonId"] = FIRST_PASS_SEASON
-            claimed["Free"] = FIRST_PASS_LEVEL
-            guardian_pass["Cas"] += 1
-            user["Cas"] += 1
-            with self.db:
-                self.db.execute(
-                    "INSERT INTO guardian_pass_claims VALUES(?,?,?)",
-                    (FIRST_PASS_SEASON, FIRST_PASS_LEVEL, json.dumps(rewards)),
-                )
-                self.db.execute(
-                    "UPDATE local_account SET profile=? WHERE id=1",
-                    (json.dumps(profile, separators=(",", ":")),),
-                )
-        return {"User": user, "UserGuardianPass": guardian_pass, "AddedItems": rewards}
+        return initial_claims.claim_guardian_pass(self, request)
 
     def claim_festival_pass(self, request):
         """Grant only local season 41's free level-1 festival points once."""
-        if request is not None and request != {}:
-            raise ValueError("Festival Pass reward claim accepts no parameters")
-        profile = self.profile()
-        festival_pass = profile["UserFestivalPass"]
-        season, claimed = festival_pass["SeasonId"], festival_pass["Claimed"]
-        if (
-            self.needs_prologue()
-            or type(season) is not int
-            or season not in (0, FIRST_FESTIVAL_SEASON)
-            or type(festival_pass["Experience"]) is not int
-            or festival_pass["Experience"] != 0
-            or type(festival_pass["PassType"]) is not int
-            or festival_pass["PassType"] != 0
-            or type(festival_pass["Point"]) is not int
-            or not 0 <= festival_pass["Point"] <= 0x7FFFFFFF
-            or festival_pass["Missions"]
-            or not isinstance(festival_pass["Purchase"], dict)
-            or set(claimed) != {"Free", "Gold", "Platinum", "ExtraExp"}
-            or any(type(value) is not int for value in claimed.values())
-            or claimed["Free"] not in (0, FIRST_FESTIVAL_LEVEL)
-            or any(claimed[key] != 0 for key in ("Gold", "Platinum", "ExtraExp"))
-        ):
-            raise ValueError(
-                "Only the initial free level-1 reward of local festival season 41 is implemented"
-            )
-        receipt = self.db.execute(
-            "SELECT points FROM festival_pass_claims WHERE season_id=? AND level=?",
-            (FIRST_FESTIVAL_SEASON, FIRST_FESTIVAL_LEVEL),
-        ).fetchone()
-        if (
-            bool(receipt) != (claimed["Free"] == FIRST_FESTIVAL_LEVEL)
-            or not receipt
-            and (festival_pass["Point"] != 0 or festival_pass["Purchase"])
-            or (
-                receipt and (season != FIRST_FESTIVAL_SEASON or receipt != (FIRST_FESTIVAL_POINTS,))
-            )
-        ):
-            raise ValueError("Festival Pass receipt does not match saved claim progress")
-        if not receipt:
-            festival_pass["SeasonId"] = FIRST_FESTIVAL_SEASON
-            festival_pass["Point"] = FIRST_FESTIVAL_POINTS
-            claimed["Free"] = FIRST_FESTIVAL_LEVEL
-            festival_pass["Cas"] += 1
-            with self.db:
-                self.db.execute(
-                    "INSERT INTO festival_pass_claims VALUES(?,?,?)",
-                    (FIRST_FESTIVAL_SEASON, FIRST_FESTIVAL_LEVEL, FIRST_FESTIVAL_POINTS),
-                )
-                self.db.execute(
-                    "UPDATE local_account SET profile=? WHERE id=1",
-                    (json.dumps(profile, separators=(",", ":")),),
-                )
-        return {
-            "UserFestivalPass": festival_pass,
-            "AddedItems": [],
-            "AddedPoint": FIRST_FESTIVAL_POINTS,
-        }
+        return initial_claims.claim_festival_pass(self, request)
 
     def add_character_experience(self, request, operation_id=None, *, free=False):
         if is_imported(self.db):
@@ -871,62 +210,7 @@ class AccountStore:
         return self._initial_knight_training(request, free=free)
 
     def _initial_knight_training(self, request, *, free=False):
-        """Apply the observed post-Inn knight level 1-to-2 tutorial once.
-
-        Experiences contains deltas, not target totals. This narrow operation
-        deliberately rejects other amounts until general training contracts and
-        retry semantics have been implemented.
-        """
-        if (
-            not isinstance(request, dict)
-            or set(request) != {"Experiences"}
-            or not isinstance(request["Experiences"], dict)
-            or set(request["Experiences"]) != {"1"}
-            or type(request["Experiences"]["1"]) is not int
-            or request["Experiences"]["1"] != 37
-        ):
-            raise ValueError(
-                "Only the initial knight tutorial's 37-experience upgrade is implemented"
-            )
-        profile = self.profile()
-        user, progress, record = profile["User"], profile["UserProgress"], profile["UserRecord"]
-        if (
-            self.needs_prologue()
-            or not progress["StageStates"].get(str(FIRST_STAGE_ID), 0) & STAGE_CLEARED
-        ):
-            raise ValueError("Complete Inn before its knight training tutorial")
-        knight = next((c for c in user["Characters"] if c["Id"] == 1), None)
-        if knight is None or knight["CharacterId"] not in (1, 2):
-            raise ValueError("The starting knight is missing")
-        trained = self.db.execute(
-            "SELECT experience FROM first_knight_training WHERE character_id=1"
-        ).fetchone()
-        if trained:
-            if trained != (37,) or knight["Experience"] < 37:
-                raise ValueError("Knight tutorial receipt does not match the saved character")
-            return {"User": user, "UserRecord": record}
-        if knight["Experience"] != 0:
-            raise ValueError(
-                "The initial knight upgrade requires level 1 and 37 available experience"
-            )
-        # The pinned APK displayed 37 for this tutorial and sent that delta.
-        # It derives the displayed level from the character's Experience.
-        if not free:
-            experience = next(asset for asset in user["Assets"] if asset["Id"] == 70004)
-            if experience["Amount"] < 37:
-                raise ValueError("The initial knight upgrade requires 37 available experience")
-            experience["Amount"] -= 37
-        knight["Experience"] = 37
-        record["AddCharacterExperienceAmount"] += 37
-        record["Cas"] += 1
-        user["Cas"] += 1
-        with hero_transaction(self.db):
-            self.db.execute("INSERT INTO first_knight_training VALUES(1,37)")
-            self.db.execute(
-                "UPDATE local_account SET profile=? WHERE id=1",
-                (json.dumps(profile, separators=(",", ":")),),
-            )
-        return {"User": user, "UserRecord": record}
+        return initial_knight_training(self, request, free=free)
 
     def mark_tutorial(self, request):
         """Persist known UI acknowledgments, keeping gameplay changes separate."""
@@ -935,171 +219,21 @@ class AccountStore:
             if isinstance(request, dict) and isinstance(request.get("tutorialIds"), list)
             else set()
         )
-        allowed = (
-            set(PASSIVE_HELP_TUTORIALS)
-            | set(POST_INN_TUTORIALS)
-            | catalog_tutorial_ids(self.references)
-            | war_guides
-        )
-        if (
-            not isinstance(request, dict)
-            or not isinstance(request.get("tutorialIds"), list)
-            or not 1 <= len(request["tutorialIds"]) <= 8
-            or any(
-                type(value) is not int or value not in allowed for value in request["tutorialIds"]
-            )
-        ):
-            raise ValueError(
-                "Only tutorial IDs from the configured catalog or built-in help are supported"
-            )
-        if is_imported(self.db) and any(
-            value not in PASSIVE_HELP_TUTORIALS and value not in war_guides
-            for value in request["tutorialIds"]
-        ):
-            raise ValueError(
-                "Imported accounts accept only passive help or enabled War lobby guides"
-            )
-        profile = self.profile()
-        progress = profile["UserProgress"]
-        if self.needs_prologue():
-            raise ValueError("Finish local account creation before recording tutorials")
-        if (
-            any(
-                value not in PASSIVE_HELP_TUTORIALS and value not in war_guides
-                for value in request["tutorialIds"]
-            )
-            and not progress["StageStates"].get(str(FIRST_STAGE_ID), 0) & STAGE_CLEARED
-        ):
-            raise ValueError("Complete Inn before acknowledging its completion tutorial")
-        changed = False
-        for tutorial in request["tutorialIds"]:
-            if tutorial not in progress["Tutorials"]:
-                progress["Tutorials"].append(tutorial)
-                changed = True
-        if changed:
-            progress["Cas"] += 1
-            with self.db:
-                self.db.execute(
-                    "UPDATE local_account SET profile=? WHERE id=1",
-                    (json.dumps(profile, separators=(",", ":")),),
-                )
-        return {"UserProgress": progress}
+        return tutorials.mark_tutorial(self, request, war_guides)
 
     def interact_substage_item(self, request):
         return discover_substage(self, request)
 
     def start_quest(self, request):
         """Register a known quest in the active stage; progression and rewards are separate."""
-        stage_id = request.get("StageId") if isinstance(request, dict) else None
-        story = stage_catalog_for(self, request)
-        story_spec = story.get(str(stage_id)) if story else None
-        allowed = {27}
-        if stage_id != FIRST_STAGE_ID and story_spec:
-            allowed = set(story_spec["quest_ids"])
-        elif (self.references.directory / "quest_catalog.json").is_file():
-            catalog = self.references.json("quest_catalog.json")
-            chapters = catalog.get("chapters") if isinstance(catalog, dict) else None
-            ids = chapters.get(str(FIRST_CHAPTER_CODE)) if isinstance(chapters, dict) else None
-            if (
-                not isinstance(ids, list)
-                or not 1 <= len(ids) <= 10000
-                or any(type(value) is not int or not 0 < value <= 0x7FFFFFFF for value in ids)
-                or len(ids) != len(set(ids))
-            ):
-                raise ValueError("Invalid external chapter quest catalog")
-            allowed.update(ids)
-        quest_id = request.get("QuestId") if isinstance(request, dict) else None
-        if type(quest_id) is int and type(stage_id) is int:
-            _, native, quests = load_native_story(self.references)
-            if stage_quest(native, quests, stage_id, quest_id):
-                allowed.add(quest_id)
-        if (
-            not isinstance(request, dict)
-            or type(request.get("StageId")) is not int
-            or (request["StageId"] != FIRST_STAGE_ID and not story_spec)
-            or type(request.get("QuestId")) is not int
-            or request["QuestId"] not in allowed
-            or request.keys() - {"StageId", "QuestId", "StageCustom"}
-        ):
-            raise ValueError("Only known stage quests can be registered")
-        if self.db.execute("SELECT stage_id FROM campaign_session WHERE id=1").fetchone() != (
-            stage_id,
-        ):
-            raise ValueError("Start the phase before starting its quest")
-        profile = self.profile()
-        progress = profile["UserProgress"]
-        quest_id = request["QuestId"]
-        opened = []
-        new = not any(quest["Id"] == quest_id for quest in progress["QuestProgresses"])
-        if new:
-            progress["QuestProgresses"].append(
-                {"Id": quest_id, "Grade": -1, "InnerProgress": 0, "CustomStates": {}}
-            )
-            progress["Cas"] += 1
-            targets = quests.get(quest_id, {}).get("PreOpenStages") or []
-            opened = [
-                i for i in targets if not progress["StageStates"].get(str(i), 0) & STAGE_OPENED
-            ]
-            open_stages(progress, targets, native)
-        with self.db:
-            custom_changed = apply_custom(
-                self, profile, stage_id, request.get("StageCustom"), quest_id
-            )
-            if new or custom_changed:
-                save_profile(self, profile)
-        # The native success callback adds its own QuestProgress instance.
-        # Returning UserProgress here would add the same quest twice in memory.
-        return {"OpenedStages": opened}
+        return quest_progress.start_quest(self, request)
 
     def beat_monsters(self, request):
         return record_defeated_monsters(self, request)
 
     def progress_quest(self, request):
         """Persist checkpoints in the active configured stage."""
-        stage_id = request.get("StageId") if isinstance(request, dict) else None
-        if type(stage_id) is int and (
-            request.get("QuestId") != 27
-            or request.get("StageCustom") is not None
-            or type(request.get("InnerProgress")) is int
-            and request["InnerProgress"] > 12
-        ):
-            return handle_story_quest(self, "/stage/progress-quest", request)
-        story = stage_catalog_for(self, request)
-        story_spec = story.get(str(stage_id)) if story else None
-        if (
-            not isinstance(request, dict)
-            or type(request.get("StageId")) is not int
-            or (request["StageId"] != FIRST_STAGE_ID and not story_spec)
-            or type(request.get("QuestId")) is not int
-            or request["QuestId"] != 27
-            or type(request.get("InnerProgress")) is not int
-            or not 1 <= request["InnerProgress"] <= 12
-            or request.get("StageCustom") is not None
-        ):
-            raise ValueError("Only initial quest checkpoints without stage unlocks are implemented")
-        if self.db.execute("SELECT stage_id FROM campaign_session WHERE id=1").fetchone() != (
-            stage_id,
-        ):
-            raise ValueError("Start the phase before progressing its quest")
-        profile = self.profile()
-        progress = profile["UserProgress"]
-        quest = next((quest for quest in progress["QuestProgresses"] if quest["Id"] == 27), None)
-        if quest is None:
-            raise ValueError("Start the quest before progressing it")
-        checkpoint = request["InnerProgress"]
-        if quest["Grade"] >= 0:
-            return {"OpenedStages": []}
-        if checkpoint > quest["InnerProgress"] + 1:
-            raise ValueError("Quest checkpoints must advance sequentially")
-        if checkpoint > quest["InnerProgress"]:
-            quest["InnerProgress"] = checkpoint
-            progress["Cas"] += 1
-            with self.db:
-                self.db.execute(
-                    "UPDATE local_account SET profile=? WHERE id=1",
-                    (json.dumps(profile, separators=(",", ":")),),
-                )
-        return {"OpenedStages": []}
+        return quest_progress.progress_quest(self, request)
 
     def draw_summon_characters(self, request, operation_id, regular=False):
         return draw_characters(self, request, operation_id, regular=regular)
@@ -1200,121 +334,4 @@ class AccountStore:
         return redeem_points(self, request, operation_id)
 
     def read(self, route, request=None):
-        if route in colosseum.ROUTES:
-            return colosseum.read(self, route, request)
-        if route == TRAINING_ROOM_ENTRY:
-            return enter_training_room(self, request)
-        if route == MY_ROOM_ENTRY:
-            return enter_my_room(self, request)
-        if route == GUILD_WAR_COIN_RANKING:
-            return guild_war_coin_rankings(self, request)
-        if route == GUILD_WAR_RANKING:
-            return guild_war_rankings(self, request)
-        if route == GUILD_WAR_ABANDON:
-            return abandon_guild_war_stage(self, request)
-        if route == GUILD_WAR_RECORDS:
-            return guild_war_battle_records(self, request)
-        if route == GUILD_WAR_END_COOP:
-            return end_guild_war_coop(self, request)
-        if route == GUILD_WAR_START_COOP:
-            return start_guild_war_coop(self, request)
-        if route == GUILD_WAR_START_MULTI:
-            return start_guild_war_multi(self, request)
-        if route == GUILD_WAR_END_MULTI:
-            return end_guild_war_multi(self, request)
-        if route == GUILD_WAR_CASTLES:
-            return guild_war_castle_infos(self, request)
-        if route == GUILD_WAR_CASTLE_DETAIL:
-            return guild_war_castle_detail(self, request)
-        if route == GUILD_WAR_GUILD_SUMMARY:
-            return guild_war_guild_summary(self, request)
-        if route == GUILD_WAR_UNLOCK:
-            return unlock_guild_war(self, request)
-        if route == GUILD_WAR_ENTRY:
-            return enter_guild_war(self, request)
-        if route == METEOR_ENTRY:
-            return enter_guild_meteor(self, request)
-        if route == RAID_STAGE_EXIT_ROUTE:
-            return exit_raid_stage(self, request)
-        if route == RAID_STAGE_ENTRY_ROUTE:
-            return enter_raid_stage(self, request)
-        if route in RAID_MENU_READ_ROUTES:
-            return read_raid_menu(self, route, request)
-        if route in RAID_RANKING_ROUTES:
-            return guild_raid_rankings(self, route, request)
-        if route == "/guild-raid2/enter":
-            return enter_guild_raid(self, request)
-        if route in GUILD_MENU_ROUTES:
-            return read_guild_menu(self, route, request)
-        if route == "/user/get-user-profile-card":
-            return read_profile_card(self, request)
-        if route == PROFILE_BADGE_ROUTE:
-            return select_profile_badge(self, request)
-        if route == "/festival-pass/check-not-redeemable":
-            return check_not_redeemable(self, request)
-        if route == "/summon/set-select-character":
-            return select_characters(self, request)
-        if route == WEAPON_SELECTION_ROUTE:
-            return select_summon_weapons(self, request)
-        if route == "/auth/fetch-account":
-            profile = enroll_scheduled_events(self, self.profile())
-            profile["UserGuardianPass"] = guardian_pass_view(self, profile["UserGuardianPass"])
-            return attendance.calendar_profile(self, profile)
-        if route == "/mission/get-user-mission":
-            return {"UserMission": self.profile()["UserMission"]}
-        if route == "/guardian-pass/enter":
-            if request is not None and request != {}:
-                raise ValueError("Guardian Pass entry accepts no parameters")
-            return {
-                "UserGuardianPass": guardian_pass_view(self, self.profile()["UserGuardianPass"])
-            }
-        if route == "/festival-pass/enter":
-            if request is not None and request != {}:
-                raise ValueError("Festival Pass entry accepts no parameters")
-            # Native scene callbacks refresh from the global saved pass record.
-            return {"UserFestivalPass": self.profile()["UserFestivalPass"]}
-        if route == "/live-event/enter":
-            return enter_live_events(self, request)
-        if route == "/ad/init-inbox":
-            return offline_ads.handle(self, route, request)
-        if route == "/user/exchange-summon-pickup-ticket":
-            return check_pickup_exchange(self, request)
-        if route == "/stage/get-stage-progresses":
-            return self.chapter_progresses(request)
-        if route == "/guild/list-item-request":
-            return {"Requests": []}
-        if route == "/chat/guild-history/v2":
-            return {"History": []}
-        if route == "/chat/listen-channel":
-            if (
-                not isinstance(request, dict)
-                or set(request) != {"Listen", "Since"}
-                or type(request["Listen"]) is not bool
-                or request["Since"] is not None
-            ):
-                raise ValueError("Local empty-channel listening requires a null history cursor")
-            return {"History": []}
-        if route in (equipment_book.ALL, equipment_book.NEW):
-            return equipment_book.handle(self, route, request)
-        if route == "/heavenholdfarm/collection-all":
-            return {"FishCollections": {}, "NewFishes": [], "MaxFishes": []}
-        if route == "/pasture/collection-all":
-            return {
-                "PastureMonsterCollections": {},
-                "NewPastureMonsters": [],
-                "MaxPastureMonsters": [],
-            }
-        if route == "/friend2/enter":
-            if request is not None and (not isinstance(request, dict) or request):
-                raise ValueError("Local empty friend entry accepts no parameters")
-            # The profile popup refreshes this dictionary before rendering.
-            # Peer records were not captured; do not reset saved UserFriend
-            # counters, grant gifts or report an executed social migration.
-            return {"FriendInfos": {}, "IsMigrated": False}
-        if route == "/friend2/recommend":
-            if request is not None and (not isinstance(request, dict) or request):
-                raise ValueError("Local empty friend recommendations accept no parameters")
-            return {"RecommendInfos": []}
-        if route == "/friend2/has-changes":
-            return {"Changed": False, "Gift": False}
-        raise KeyError("Unsupported account route")
+        return routes.read(self, route, request)

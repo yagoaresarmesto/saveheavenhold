@@ -259,6 +259,17 @@ unlocks. An offline editor binding with `initialize=False` skips all three steps
 The [dispatch tests](../tests/core/test_dispatch.py) exercise these boundaries
 using in-memory databases.
 
+Game requests and offline editors use the same `AccountStore` methods.
+[The account router](../guardian_tales/accounts/routes.py) lists the supported
+endpoints and handles requests that reach `AccountStore.read`. The store passes
+itself to the [stage](../guardian_tales/campaigns/stages.py),
+[quest](../guardian_tales/campaigns/quest_progress.py),
+[tutorial](../guardian_tales/campaigns/tutorials.py),
+[training](../guardian_tales/heroes/training.py) and
+[initial reward](../guardian_tales/rewards/initial_claims.py) handlers.
+Each handler uses the caller's connection and keeps its own transaction and
+retry checks.
+
 The backend owns one SQLite connection on the asyncio event-loop thread. Profile
 JSON, prologue selection, local identity/secrets, attendance claims, the active campaign stage and diagnostic
 counters are stored in separate tables. Successful mutations use transactions.
