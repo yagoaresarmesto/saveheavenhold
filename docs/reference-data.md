@@ -229,8 +229,11 @@ a player confirmed level 130 in combat.
 
 The [Custom boss selector](dashboard.md#custom-bosses-on-normal-tower-floor-40)
 targets Normal Tower **floor 40** (stage `202010040`, slot `100142`).
-The [encounter definitions](../guardian_tales/modes/tower_boss.py) supply
-the replacement for that slot. Level and boss overrides can be restored
+The [selector](../guardian_tales/modes/tower_boss.py) matches the
+[curated encounters](../guardian_tales/modes/tower_boss_options.py) against
+the installed monster IDs, names and combat classes. It then adds
+[other encounters found in the installed tables](../guardian_tales/modes/tower_catalog.py).
+Level and boss overrides can be restored
 independently. The original stage scripts still control the fight, so an
 enemy that relies on its own map may remain idle or prevent completion.
 

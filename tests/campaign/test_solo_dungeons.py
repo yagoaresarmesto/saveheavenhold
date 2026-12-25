@@ -238,7 +238,7 @@ class SoloDungeonTests(unittest.TestCase):
             set(boss_art._FRAMES) | set(boss_art._BUNDLES),
             set(tower_boss.OPTIONS) | {tower_boss.SLOT},
         )
-        self.assertEqual({entry["id"] for entry in choices}, set(tower_boss.OPTIONS))
+        self.assertEqual([entry["id"] for entry in choices], list(tower_boss.OPTIONS))
         phases = {(entry["name"], entry["phase"]) for entry in choices if entry["phase"]}
         self.assertEqual(
             phases,
@@ -320,6 +320,8 @@ class SoloDungeonTests(unittest.TestCase):
             dict(base, Id=300005, Name="tower_hero_kamael", Class="tower_hero_kamael_myth"),
             dict(base, Id=300006, Name="boss_volcano_mana_phase_two"),
             dict(base, Id=300007, Name="guild_war_attack_boss_wisdom"),
+            # Reusing Calypso's ID must not let a different boss through discovery.
+            dict(base, Id=104966),
             dict(base, Id=310001, Name="boss_spawnmonster"),
             dict(base, Id=310002, Name="boss_invader_dragon_arm_L"),
             dict(base, Id=310003, Atk=0),
@@ -360,7 +362,7 @@ class SoloDungeonTests(unittest.TestCase):
         self.assertEqual(choices[300006]["phase"], 2)
         self.assertEqual(choices[300007]["category"], "Guild Wars")
         edit = dict(stage=tower_boss.STAGE, revision=0)
-        for ident in range(310001, 310010):
+        for ident in (104966, *range(310001, 310010)):
             with self.subTest(ident=ident), self.assertRaises(ValueError):
                 tower_levels.apply(refs, dict(edit, boss=ident))
         tower_levels.apply(refs, dict(edit, boss=300002))
@@ -371,6 +373,27 @@ class SoloDungeonTests(unittest.TestCase):
         self.assertEqual(json.loads(binary_rows(tables["monsters-bin"][1])[0][2]), expected)
         tower_levels.apply(refs, dict(edit, boss=0, revision=1))
         self.assertEqual(tower_levels.state(refs)["customBoss"]["active"], 0)
+
+    def test_floor_40_rejects_mismatched_binary_slot_without_losing_saved_levels(self):
+        floor, other, monsters, rows = prepare_boss_tower(self.root)
+        refs = self.store.references
+        tower_levels.apply(refs, dict(stage=floor["Id"], level=120, revision=0))
+        settings = self.root / tower_levels.SELECTION
+        before = settings.read_bytes()
+
+        ident, name_hash, _ = rows[0]
+        rows[0] = (ident, name_hash, json.dumps(dict(monsters[0], Name="other")).encode())
+        self.write_tables(
+            {
+                "stages": [floor, other],
+                "monsters": monsters,
+                "monsters-bin": pack_rows(rows),
+                "__checksum__": "stock",
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "Floor 40 boss unavailable"):
+            tower_levels.apply(refs, dict(stage=floor["Id"], boss=104966, revision=1))
+        self.assertEqual(settings.read_bytes(), before)
 
     def test_floor_40_boss_and_levels_restore_independently(self):
         floor, other, monsters, rows = prepare_boss_tower(self.root)
