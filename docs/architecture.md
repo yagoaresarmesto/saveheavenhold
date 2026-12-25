@@ -265,6 +265,16 @@ interoperability mechanism, not multiuser authentication or authorization.
 
 ## Persistence
 
+The [JSON snapshot importer](../guardian_tales/accounts/snapshots.py) accepts
+the original European 3.57.0 format. Launcher save ZIPs follow a separate path.
+[Snapshot validation](../guardian_tales/accounts/snapshot_validation.py) checks
+the profile, startup responses and stage progress before the importer creates
+the destination directory. The importer builds a temporary SQLite database under
+the state lock and publishes it only if `server.sqlite3` is still absent.
+[Snapshot routes](../guardian_tales/accounts/snapshot_routes.py) lists the
+required startup reads and the operations available to imported accounts.
+The original `accounts.snapshots` imports remain available to runtime callers.
+
 [AccountStore](../guardian_tales/accounts/account.py) calls the
 [schema helpers](../guardian_tales/accounts/schema.py) to create tables in
 order and prepare the saved profile. The store commits before checking story

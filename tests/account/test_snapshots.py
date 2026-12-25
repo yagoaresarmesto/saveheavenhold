@@ -13,7 +13,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from guardian_tales.accounts.account import AccountStore
-from guardian_tales.accounts.snapshots import CLIENT, FORMAT, import_snapshot, load_snapshot
+from guardian_tales.accounts.snapshots import (
+    CLIENT,
+    FORMAT,
+    import_snapshot,
+    load_snapshot,
+    preserved_read,
+)
 from guardian_tales.inventory.items import inventory_item
 from guardian_tales.runtime.bootstrap import BootstrapSession, GuestStore
 from guardian_tales.runtime.packet_reader import parse_packet
@@ -479,6 +485,43 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(session.store.account.profile(), profile)
             with self.assertRaises(PacketError):
                 session.handle(request("/user/exchange-summon-pickup-ticket", {"Unexpected": True}))
+
+    def test_reopened_import_reads_current_presets_without_rewriting_the_snapshot(self):
+        presets = self.snapshot["startup_reads"]["/preset/get-presets"]["value"]
+        presets["UserCharacterListPreset"] = {"Selected": 3}
+        self.write_source()
+        original = self.source.read_bytes()
+        import_snapshot(self.source, self.state)
+        database = self.state / "server.sqlite3"
+        current = {"SavedPreset": {"Characters": [None, 1]}}
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("INSERT INTO party_preset_state VALUES(1, ?)", (json.dumps(current),))
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("PRAGMA query_only=ON")
+            self.assertEqual(
+                preserved_read(db, "/preset/get-presets"),
+                {"UserPartyPreset2": current, "UserCharacterListPreset": {"Selected": 3}},
+            )
+            saved = db.execute("SELECT startup_reads FROM imported_account WHERE id=1").fetchone()
+            self.assertEqual(json.loads(saved[0]), self.snapshot["startup_reads"])
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_import_never_replaces_a_database_created_during_publication(self):
+        link = os.link
+        database = self.state / "server.sqlite3"
+
+        def publish_after_other_writer(source, destination):
+            database.write_bytes(b"existing state")
+            link(source, destination)
+
+        with patch(
+            "guardian_tales.accounts.snapshots.os.link", side_effect=publish_after_other_writer
+        ):
+            with self.assertRaises(FileExistsError):
+                import_snapshot(self.source, self.state)
+        self.assertEqual(database.read_bytes(), b"existing state")
+        self.assertEqual({p.name for p in self.state.iterdir()}, {".state.lock", database.name})
 
     def test_existing_state_and_repeat_import_are_never_overwritten(self):
         import_snapshot(self.source, self.state)
