@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import gc
 import hashlib
 import io
 import json
@@ -22,6 +23,11 @@ from guardian_tales.runtime.state_lock import StateLock
 
 @unittest.skipUnless(sys.platform == "win32", "Windows launcher UI")
 class LauncherViewTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        # Release Tk reference cycles on the UI thread before later tests start workers.
+        gc.collect()
+
     def test_second_launch_raises_only_the_locked_profile_and_keeps_its_lock(self):
         from guardian_tales.launcher import ui
 
