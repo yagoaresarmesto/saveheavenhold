@@ -362,6 +362,18 @@ class DumpInstallationTests(unittest.TestCase):
         levels = [{"TotalExps": (i + 1) * 100, "MaterialExp0": i + 10} for i in range(220)]
         tables = {
             "heroes": heroes,
+            "knowledgecollection": {
+                "HeroKnowledge": [{"Id": 7, "OriginId": 3, "Type": "Get", "Value": 1}]
+            },
+            "missions": {
+                "BeginnerMission": [
+                    {
+                        "Id": 8,
+                        "Type": "SummonCharacter",
+                        "Rewards": [{"ItemId": 120003, "Amount": 2}],
+                    }
+                ]
+            },
             "items": [
                 {
                     "Id": 9010014,
@@ -421,6 +433,23 @@ class DumpInstallationTests(unittest.TestCase):
             build_catalogs(tables, directory)
             refs = ReferenceData(directory)
             self.assertEqual(training(refs)["myth_ids"], [20003])
+            knowledge = refs.json("imported_hero_knowledge_catalog.json")
+            self.assertEqual(
+                knowledge["experience_by_level"], training(refs)["experience_by_level"]
+            )
+            self.assertEqual(knowledge["heroes"]["20003"], {"origin_id": 3, "rank": 6})
+            self.assertEqual(knowledge["client"], refs.client)
+            self.assertEqual(
+                refs.json("beginner_mission_catalog.json"),
+                {
+                    "missions": {
+                        "8": {
+                            "summon_count": 1,
+                            "rewards": [{"item_id": 120003, "amount": 2, "storage": "stackable"}],
+                        }
+                    }
+                },
+            )
             self.assertEqual(load_draw_catalog(refs)["gem_costs"], {"1": 123, "10": 1111})
             self.assertEqual(
                 engraving(refs)["weapons"]["9010014"]["options"], [{"OptionId": 101, "Level": 12}]

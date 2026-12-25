@@ -8,6 +8,12 @@ client definitions, pools, prices and progression come from the supplied dump.
 import json
 from collections import defaultdict
 
+from .dump_equipment import _jewels_and_relics, _weapons
+from .dump_heroes import _hero_knowledge, _training, build_summon_catalogs
+from .dump_missions import _catalog_reward as _catalog_reward
+from .dump_missions import _settlement_missions
+from .dump_missions import challenge_groups as challenge_groups
+from .dump_missions import festival_shop_catalog as festival_shop_catalog
 from .regions import GLOBAL, regional_date, regional_value, service_key, service_timezone
 from .versions import DEFAULT_VERSION, client_identity
 
@@ -40,80 +46,6 @@ def build_catalogs(tables, directory, *, version=DEFAULT_VERSION):
     _punchking(tables, write)
 
 
-def _training(tables, heroes, write, service=GLOBAL):
-    exps = tables["exps2"]
-    experience = [0] + [r["TotalExps"] for r in exps["LevelExps"]]
-    caps = [
-        {
-            "opened_stage_id": r["OpenedStageId"],
-            "max_level": regional_value(r["CharacterMaxLevel"], service),
-        }
-        for r in exps["MaxLevels"]
-    ]
-    training = {"experience_by_level": experience, "caps": caps}
-    write("training", training)
-    write(
-        "imported_training",
-        {
-            **training,
-            "free_experience": True,
-            "character_ids": sorted(r["Id"] for r in heroes),
-            "myth_ids": sorted(r["Id"] for r in heroes if r.get("Rank") == 6),
-            "limit_break_coefficient": 3,
-            "blessing_coefficient": 5,
-            "myth_coefficient": 20,
-            "max_limit_breaks": exps["Constants"]["MaxLimitBreak"],
-            "max_bless_level": len(exps.get("HeroBlessing", [])),
-        },
-        True,
-    )
-    return experience
-
-
-def build_summon_catalogs(playable, constants, write):
-    base = {
-        str(r["Id"]): {"rank": r["Rank"], "category": r["SummonCategory"]}
-        for r in playable
-        if r.get("Id") == r.get("OriginId")
-        and r.get("SummonCategory") in {"Normal", "Story", "Unique"}
-    }
-    write(
-        "summon_draw",
-        {
-            "heroes": base,
-            "origin_by_spec": {
-                str(r["Id"]): r["OriginId"] for r in playable if str(r.get("OriginId")) in base
-            },
-            "category_weights": {"Normal": 75, "Story": 20, "Unique": 5},
-            "duplicate_crystals": {
-                n: constants["SummonDuplicated" + n + "Character"]
-                for n in ("Normal", "Story", "Unique")
-            },
-            "gem_costs": {"1": constants["GemsForSummon"], "10": constants["GemsForSummonTen"]},
-            "ticket_item_id": 110007,
-            "selectable_ticket_item_id": 110015,
-            "hero_crystal_asset_id": 70009,
-            "mileage_asset_id": 70014,
-        },
-    )
-    write(
-        "summon_selection",
-        {
-            "characters": [
-                {
-                    "Id": i,
-                    "CharacterOriginId": int(k),
-                    "SummonCategory": "Unique",
-                    "SummonEventType": "Character",
-                    "IsNew": False,
-                }
-                for i, (k, r) in enumerate(base.items(), 1)
-                if r["category"] == "Unique"
-            ]
-        },
-    )
-
-
 def _stamina_and_tutorial(tables, constants, write):
     write(
         "stamina_purchase",
@@ -135,52 +67,6 @@ def _stamina_and_tutorial(tables, constants, write):
     write("tutorial", {"ids": sorted({r["Id"] for r in tables.get("tutorial", [])})})
 
 
-def _hero_knowledge(tables, playable, experience, write):
-    knowledge = defaultdict(list)
-    for row in tables.get("knowledgecollection", {}).get("HeroKnowledge", []):
-        knowledge[row["OriginId"]].append(
-            {
-                "id": row["Id"],
-                "type": row["Type"],
-                "value": row["Value"],
-                "rewards": [
-                    {"item_id": r["ItemId"], "amount": r["Amount"]} for r in row.get("Rewards", [])
-                ],
-            }
-        )
-    trees = {
-        r["OriginId"]: tables.get("awakeningtreenodes", {}).get(r["AwakeningTreeName"], [])
-        for r in tables.get("charactertreeconfig", [])
-    }
-    origins = {
-        str(k): {"nodes": list(range(len(trees.get(k, [])))), "objectives": v}
-        for k, v in knowledge.items()
-    }
-    write(
-        "imported_hero_knowledge",
-        {
-            "experience_by_level": experience,
-            "heroes": {
-                str(r["Id"]): {"origin_id": r["OriginId"], "rank": r["Rank"]}
-                for r in playable
-                if str(r["OriginId"]) in origins
-            },
-            "origins": origins,
-        },
-        True,
-    )
-    write(
-        "hero_knowledge",
-        {
-            "heroes": {
-                str(k): {"knowledge_id": v[0]["id"], "origin_id": k, "rewards": v[0]["rewards"]}
-                for k, v in knowledge.items()
-                if v and v[0]["type"] == "Get"
-            }
-        },
-    )
-
-
 def _attendance(tables, write):
     attendance = defaultdict(list)
     for row in tables.get("attendance", {}).get("Monthly", []):
@@ -189,136 +75,6 @@ def _attendance(tables, write):
         first, active = min(map(int, attendance)), max(map(int, attendance))
         write("attendance", {"origin_group": first, "active_group": active, "groups": attendance})
         write("attendance_mock", {"origin_group": first, "active_group": active, "days": 28}, True)
-
-
-def _weapons(tables, items, write):
-    weapons = [r for r in items if r.get("Type") in {"weapon", "shield", "accessory"}]
-    enhancement = tables["weaponenhance"]
-    wc = enhancement["Constants"]
-    levels = enhancement["LevelExps"]
-    hammers = {str(r["Id"]): r["Rarity"] for r in items if r.get("Type") == "limitbreakhammer"}
-    write(
-        "weapon_limit_break_mock",
-        {
-            "free": True,
-            "weapons": {
-                str(r["Id"]): r["OriginRarity"]
-                for r in weapons
-                if r.get("Rarity") in (4, 5) and r.get("OriginRarity") in (3, 4)
-            },
-            "hammers": hammers,
-            "max_limit_breaks": wc["WeaponMaxLimitBreak"],
-        },
-        True,
-    )
-    write(
-        "weapon_enhance_debug",
-        {
-            "free": True,
-            "level_total_exps": [r["TotalExps"] for r in levels],
-            "weapons": {str(r["Id"]): r["Rarity"] for r in weapons},
-            "hammer_exp": {
-                str(r["Id"]): levels[r["Level"]]["MaterialExp" + str(r["Rarity"])]
-                for r in items
-                if r.get("Type") == "enhancehammer"
-            },
-            "limit_break_coef": wc["WeaponLimitBreakCoef"],
-            "max_limit_breaks": wc["WeaponMaxLimitBreak"],
-            "myth_coef": wc["WeaponMythCoef"],
-        },
-        True,
-    )
-    write(
-        "weapon_option_mock",
-        {
-            "free": True,
-            "weapons": {
-                str(r["Id"]): {
-                    str(o["OptionId"]): [o["MinLevel"], o["MaxLevel"]] for o in r["Options"]
-                }
-                for r in weapons
-                if r.get("Options")
-            },
-        },
-        True,
-    )
-    engravable = {
-        str(r["Id"]): {"origin_rarity": r["OriginRarity"], "options": r["EngraveRandomOptions"]}
-        for r in weapons
-        if r.get("Rarity") == 4
-        and r.get("EngraveRandomOptions")
-        and r.get("OriginRarity") in (3, 4)
-    }
-    write(
-        "weapon_engrave_mock",
-        {
-            "free": True,
-            "min_experience": levels[98]["TotalExps"],
-            "required_limit_breaks": wc["WeaponMaxLimitBreak"],
-            "engrave_coef": wc["WeaponEngraveCoef"],
-            "max_ceiling": wc["WeaponEngravingCeiling"],
-            "weapons": engravable,
-            "hammers": hammers,
-        },
-        True,
-    )
-
-
-def _jewels_and_relics(tables, items, write):
-    grades = {r["Grade"]: r for r in tables.get("inlaid", {}).get("JewelGrade", [])}
-    jewels = [r for r in items if r.get("Type") == "jewel"]
-    write(
-        "jewel_decompose_mock",
-        {
-            "preserve_sources": True,
-            "powder_asset_id": 70028,
-            "grade_yields": {str(k): r["DecompositionDrop"] for k, r in grades.items()},
-            "jewels": {str(r["Id"]): r["Grade"] for r in jewels},
-        },
-        True,
-    )
-    write(
-        "jewel_upgrade_mock",
-        {
-            "free": True,
-            "always_succeed": True,
-            "slot_count": 1,
-            "relic_ids": [r["Id"] for r in items if r.get("Type") == "relic"],
-            "jewels": {
-                str(r["Id"]): {
-                    "grade": r["Grade"],
-                    "group_id": r["GroupId"],
-                    "evolve_to": r.get("EvolveTo", 0),
-                    "powder_full": grades[r["Grade"]]["UpgradeNeeded"],
-                }
-                for r in jewels
-            },
-        },
-        True,
-    )
-    write(
-        "relic_option_mock",
-        {
-            "free": True,
-            "relics": {
-                str(r["Id"]): {
-                    "1": [
-                        {str(o["OptionId"]): [o["MinLevel"], o["MaxLevel"]] for o in row}
-                        for row in r.get("BaseOptions", [])
-                        if row
-                    ],
-                    "2": [
-                        {str(o["OptionId"]): [o["MinLevel"], o["MaxLevel"]] for o in row}
-                        for row in r.get("ChangeOptions", [])
-                        if row
-                    ],
-                }
-                for r in items
-                if r.get("Type") == "relic"
-            },
-        },
-        True,
-    )
 
 
 def _offline_modes(tables, write):
@@ -415,125 +171,6 @@ def _guild_events(tables, write, service=GLOBAL):
     ]
     if meteor:
         write("guild_meteor_entry", {"fresh_local": True, "seasons": meteor}, True)
-
-
-def _catalog_reward(row, spec):
-    kind = spec.get("Type")
-    if kind == "goods":
-        storage = "asset"
-    elif kind in {"weapon", "shield", "accessory"}:
-        storage = "unsupported"
-    elif kind in {
-        "costume",
-        "supercostume",
-        "card",
-        "artifact",
-        "character",
-        "relic",
-        "merch",
-    } or spec.get("UseIndividualSlot"):
-        storage = "misc"
-    else:
-        storage = "stackable"
-    return {"item_id": row["ItemId"], "amount": row["Amount"], "storage": storage}
-
-
-def festival_shop_catalog(festival, season, items):
-    offers = {}
-    for row in festival["Shop"]:
-        if row["SetId"] != season["ShopSet"]:
-            continue
-        rewards = [_catalog_reward(r, items[r["ItemId"]]) for r in row["Rewards"]]
-        key = str(row["Id"])
-        if key in offers:
-            raise ValueError("Duplicate item in Festival shop set")
-        offers[key] = {
-            "limit": row["ExchangeLimitCount"],
-            "owned_misc_ids": [r["item_id"] for r in rewards if r["storage"] == "misc"],
-            "price": row["Price"],
-            "rewards": rewards,
-        }
-    return {"season_id": season["Id"], "items": offers}
-
-
-def challenge_groups(missions, items, *, only=None):
-    from guardian_tales.rewards.challenge_progress import CONDITIONS
-
-    groups = {}
-    for row in missions.get("ChallengeMissionGroup", []):
-        # Some builds include trailing whitespace in LobbyComplaintClear.
-        condition = (row["Type"] or "").strip()
-        if condition not in CONDITIONS or not row.get("Enabled", True):
-            continue
-        if only is not None and only.get(str(row["Id"])) != condition:
-            continue
-        steps = sorted(
-            (r for r in missions["ChallengeMissionDetail"] if r["GroupId"] == row["Id"]),
-            key=lambda r: r["Step"],
-        )
-        if not steps or any(r["Step"] != i for i, r in enumerate(steps, 1)):
-            continue
-        groups[str(row["Id"])] = {
-            "condition": condition,
-            "steps": [
-                {
-                    "threshold": r["Value"],
-                    "rewards": [_catalog_reward(x, items[x["ItemId"]]) for x in r["Rewards"]],
-                }
-                for r in steps
-            ],
-        }
-    return groups
-
-
-def _settlement_missions(tables, write):
-    items = {r["Id"]: r for r in tables["items"]}
-
-    def reward(row):
-        return _catalog_reward(row, items.get(row["ItemId"], {}))
-
-    missions = tables.get("missions", {})
-    groups = challenge_groups(missions, items)
-    legacy = {}
-    legacy_types = {
-        "CollectHero": "owned_heroes",
-        "SummonCharacter": "hero_draws",
-        "CollectGold": "collected_gold",
-    }
-    for key, group in groups.items():
-        if group["condition"] in legacy_types:
-            legacy[key] = {
-                "condition": legacy_types[group["condition"]],
-                "steps": [
-                    {
-                        "threshold": step["threshold"],
-                        "rewards": [
-                            {"item_id": x["item_id"], "amount": x["amount"]}
-                            for x in step["rewards"]
-                        ],
-                    }
-                    for step in group["steps"]
-                ],
-            }
-    write("imported_challenge_mission", {"groups": groups}, True)
-    write("challenge_mission", {"groups": legacy})
-    write(
-        "beginner_mission",
-        {
-            "missions": {
-                str(r["Id"]): {
-                    "summon_count": r.get("Value", r.get("Key", 1)),
-                    "rewards": [reward(x) for x in r["Rewards"]],
-                }
-                for r in missions.get("BeginnerMission", [])
-                if r["Type"] == "SummonCharacter"
-            }
-        },
-    )
-    festival = tables.get("festivalpass", {})
-    if festival.get("Seasons"):
-        current = max(festival["Seasons"], key=lambda r: r["Id"])
-        write("festival_shop", festival_shop_catalog(festival, current, items))
 
 
 def _village_harvest(tables, write):

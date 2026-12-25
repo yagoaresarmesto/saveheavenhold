@@ -136,10 +136,18 @@ keep one save per region. Switching builds within a region keeps the same profil
 During content import, [dump_import](../guardian_tales/content/dump_import.py)
 reads the selected build's tables and passes them and the client version to
 [build_catalogs](../guardian_tales/content/dump_catalogs.py). That function
-orders the domain helpers and supplies a single JSON writer. For example,
-training computes the experience thresholds that hero knowledge reuses.
-The writer adds client identity only to catalogs that request it. These files
-are separate from the runtime cache described below.
+controls generation order and supplies a single JSON writer. The writer adds
+client identity only to catalogs that request it. These files are separate
+from the runtime cache described below.
+
+- [Hero catalogs](../guardian_tales/content/dump_heroes.py) share training
+  experience thresholds with hero knowledge and use playable heroes for summons.
+- [Equipment catalogs](../guardian_tales/content/dump_equipment.py) cover
+  weapon upgrades, jewels and relic options.
+- [Mission catalogs](../guardian_tales/content/dump_missions.py) classify
+  rewards for challenges, beginner missions and the Festival shop.
+  The game handlers can still import the challenge and shop helpers from
+  `dump_catalogs`.
 
 ## Static data after a restart
 
