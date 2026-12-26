@@ -43,51 +43,55 @@ class DashboardConnectionTests(unittest.TestCase):
         handler.do_POST.assert_called_once_with()
 
 
+def prepare_raid_variants(root):
+    """Create two seasons with shared and reduced ATK variants for API and UI tests."""
+    catalog = synthetic_catalog()
+    names = ["ancient demon", "sandmonster", "fairy", "viper clan leader"]
+    monsters = []
+    for season in catalog["seasons"]:
+        for row, name in zip(season["bosses"], names):
+            row["stage_id"] = raid_custom.BOSS_STAGES[name]
+            monsters.append(
+                dict(
+                    Id=row["id"],
+                    Name=(
+                        f"boss_{name.replace(' ', '_')}_v2_jp_fire"
+                        if name in ("fairy", "viper clan leader") and season["season_id"] == 2
+                        else name
+                    ),
+                    ElementalType="Fire",
+                    StaticAtk=(
+                        1500 if name == "viper clan leader" and season["season_id"] == 2 else 3000
+                    ),
+                    Class=name,
+                    SpriteName={"default": "native_" + name.replace(" ", "_")},
+                )
+            )
+    lines, tables = raid_static.records(raid_static.decode(synthetic_static(catalog)))
+    raid = json.loads(tables["guildraid2"][1])
+    for row in raid["BossDetails"]:
+        row["MonsterId"] = row["Id"]
+    raid["Round"] = [{"Round": 1, "SetId": 1, "BossHpBar": 500000}]
+    lines[1] = json.dumps(raid) + "\n"
+    lines[3] = raid_static.digest(lines[1].rstrip().encode()) + "\n"
+    monster_json = json.dumps(monsters)
+    lines[0:0] = [
+        "monsters\n",
+        monster_json + "\n",
+        "1\n",
+        raid_static.digest(monster_json.encode()) + "\n",
+    ]
+    (root / guild_raid.CATALOG).write_text(json.dumps(catalog))
+    source = root / "static_data_get.bin"
+    source.write_bytes(raid_static.compress("".join(lines).encode()))
+    return source
+
+
 class RaidPanelTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.refs = ReferenceData(self.root)
-        catalog = synthetic_catalog()
-        names = ["ancient demon", "sandmonster", "fairy", "viper clan leader"]
-        monsters = []
-        for season in catalog["seasons"]:
-            for row, name in zip(season["bosses"], names):
-                row["stage_id"] = raid_custom.BOSS_STAGES[name]
-                monsters.append(
-                    dict(
-                        Id=row["id"],
-                        Name=(
-                            f"boss_{name.replace(' ', '_')}_v2_jp_fire"
-                            if name in ("fairy", "viper clan leader") and season["season_id"] == 2
-                            else name
-                        ),
-                        ElementalType="Fire",
-                        StaticAtk=(
-                            1500
-                            if name == "viper clan leader" and season["season_id"] == 2
-                            else 3000
-                        ),
-                        Class=name,
-                        SpriteName={"default": "native_" + name.replace(" ", "_")},
-                    )
-                )
-        lines, tables = raid_static.records(raid_static.decode(synthetic_static(catalog)))
-        raid = json.loads(tables["guildraid2"][1])
-        for row in raid["BossDetails"]:
-            row["MonsterId"] = row["Id"]
-        raid["Round"] = [{"Round": 1, "SetId": 1, "BossHpBar": 500000}]
-        lines[1] = json.dumps(raid) + "\n"
-        lines[3] = raid_static.digest(lines[1].rstrip().encode()) + "\n"
-        monster_json = json.dumps(monsters)
-        lines[0:0] = [
-            "monsters\n",
-            monster_json + "\n",
-            "1\n",
-            raid_static.digest(monster_json.encode()) + "\n",
-        ]
-        (self.root / guild_raid.CATALOG).write_text(json.dumps(catalog))
-        self.source = self.root / "static_data_get.bin"
-        self.source.write_bytes(raid_static.compress("".join(lines).encode()))
+        self.source = prepare_raid_variants(self.root)
         self.art_dir = self.root / "panel-art"
         self.server = raid_panel.RaidPanel(self.refs, 0, art_dir=self.art_dir)
         self.server.start()

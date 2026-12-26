@@ -449,6 +449,48 @@ class ContentPackTests(unittest.TestCase):
             import_pack(path, output)
         self.assertFalse(output.exists())
 
+    def test_optional_catalogs_can_be_absent_but_declared_ones_must_match(self):
+        names = ("guild_raid_entry_catalog.json", "summon_draw_catalog.json")
+        for name in names:
+            (self.reference / name).write_text("{}")
+        manifest = self.prepare()
+        destination = self.folder / "local/client-data"
+        install_content(self.release / "content-manifest.json", destination)
+        self.assertNotIn("guild_punchking_catalog.json", manifest["references"])
+        self.assertEqual(check(destination)["result"], "PASS")
+        for name in names:
+            with self.subTest(name=name):
+                catalog = destination / "reference" / name
+                original = catalog.read_bytes()
+                catalog.unlink()
+                with self.assertRaisesRegex(ValueError, "reference/" + name):
+                    check(destination)
+                catalog.write_bytes(b"[]")
+                with self.assertRaisesRegex(ValueError, "reference/" + name):
+                    check(destination)
+                catalog.write_bytes(original)
+                self.assertEqual(check(destination)["result"], "PASS")
+
+    def test_missing_declared_catalog_cannot_replace_a_working_installation(self):
+        source = self.release / "content-manifest.json"
+        destination = self.folder / "local/client-data"
+        manifest = self.prepare()
+        install_content(source, destination)
+        save = destination.parent / "state/server.sqlite3"
+        save.parent.mkdir()
+        save.write_bytes(b"existing progress")
+        installed = (destination / "content-manifest.json").read_bytes()
+        # The replacement claims to supply a catalog absent from every release part.
+        name = "guild_raid_entry_catalog.json"
+        manifest["references"][name] = {"bytes": 2, "sha256": hashlib.sha256(b"{}").hexdigest()}
+        source.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "reference/" + name):
+            install_content(source, destination, replace=True)
+        self.assertFalse(content_pending(destination))
+        self.assertEqual((destination / "content-manifest.json").read_bytes(), installed)
+        self.assertEqual(check(destination)["result"], "PASS")
+        self.assertEqual(save.read_bytes(), b"existing progress")
+
     def test_check_detects_later_resource_change(self):
         self.prepare()
         output = self.folder / "installed"

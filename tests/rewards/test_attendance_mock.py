@@ -120,13 +120,42 @@ class AttendanceRewardTests(VillageFixture, unittest.TestCase):
         self.assertEqual(saved["GuildMember"]["AttendanceCount"], 201)
         tomorrow = (TODAY + timedelta(days=1)).date().isoformat()
         self.assertTrue(saved["User"]["LastAttendanceDate"].startswith(tomorrow + "T00:00:00"))
+        # Reopen the saved account with the installed KR manifest, including sign-in.
+        (self.references.parent / "content-manifest.json").write_text(
+            json.dumps({"client": client_identity(KR_VERSION)})
+        )
+        self.db.close()
+        self.db = sqlite3.connect(self.state / "server.sqlite3")
         self.open_session()
-        self.store.references.client = client_identity(KR_VERSION)
+        self.assertEqual(self.store.references.client, client_identity(KR_VERSION))
         for i, route in enumerate((ROUTE, GUILD_ROUTE)):
             for j, offset in enumerate((60, 9 * 3600, DAY - 1)):
                 retry = self.call(route=route, sequence=20 + 3 * i + j, now=reset + offset)
                 self.assertEqual(retry["AddedItems"], [])
         self.assertEqual(self.store.account.profile()["User"], saved["User"])
+
+    def test_global_restart_at_korean_midnight_does_not_repeat_either_reward(self):
+        kst_reset = TODAY.replace(hour=15, minute=0, second=0, microsecond=0)
+        utc_reset = (kst_reset + timedelta(hours=9)).timestamp()
+        routes = (ROUTE, GUILD_ROUTE)
+        for i, route in enumerate(routes):
+            claim = self.call(route=route, sequence=10 + i, now=kst_reset.timestamp() - 1)
+            self.assertTrue(claim["AddedItems"])
+        saved = self.store.account.profile()
+        self.db.close()
+        self.db = sqlite3.connect(self.state / "server.sqlite3")
+        self.open_session()
+        for i, route in enumerate(routes):
+            for j, now in enumerate((kst_reset.timestamp(), utc_reset - 1)):
+                retry = self.call(route=route, sequence=20 + 2 * i + j, now=now)
+                self.assertEqual(retry["AddedItems"], [])
+        self.assertEqual(self.store.account.profile()["User"], saved["User"])
+        self.assertEqual(self.store.account.profile()["GuildMember"], saved["GuildMember"])
+        for i, route in enumerate(routes):
+            self.assertTrue(self.call(route=route, sequence=30 + i, now=utc_reset)["AddedItems"])
+            self.assertEqual(
+                self.call(route=route, sequence=40 + i, now=utc_reset)["AddedItems"], []
+            )
 
     def test_kr_existing_utc_claim_after_korean_midnight_stays_claimed(self):
         self.store.references.client = client_identity(KR_VERSION)

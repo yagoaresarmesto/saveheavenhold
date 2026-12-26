@@ -95,7 +95,7 @@ allocation and submits the same serialized draft only when the user applies it.
 
 The [asset test](../tests/integration/test_dashboard_assets.py) follows registered
 scripts, stylesheets and lazy imports from rendered pages. Run the
-[browser checks](../tests/README.md#optional-dashboard-browser-checks) to
+[browser checks](../tests/README.md#dashboard-browser-checks) to
 exercise the controls and verify that modules execute in Chromium.
 
 ## Android client versions
@@ -229,8 +229,10 @@ Use `core.atomic` for atomic writes and replacements.
 
 Village, Raid and DKA still export their original helpers for compatibility.
 The [dependency check](../tests/core/test_dependencies.py) in the core test
-group checks direct module-level imports for cycles and imports of shared
-helpers through those game modes. It does not evaluate dynamic imports.
+group checks direct module-level imports for cycles. It also checks named
+`from` imports of shared helpers through those game modes in any scope,
+including functions and conditional blocks. Deferred imports do not add
+edges to the startup graph. Dynamic imports are outside this check.
 
 ## Game request dispatch
 

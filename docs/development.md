@@ -30,8 +30,10 @@ python -m guardian_tales validate --group teams --group guild
 ```
 
 Listing reports discovered counts without executing cases. A run executes each
-selected case once in discovery order. The default `validate` command and CI run
-the full suite. Unknown groups, catalog omissions, stale files, undiscovered
+selected case once in discovery order. The default `validate` command discovers
+all groups. CI also runs the Windows launcher and [Chromium dashboard
+checks](../tests/README.md#dashboard-browser-checks) in dedicated jobs.
+Unknown groups, catalog omissions, stale files, undiscovered
 modules and duplicate test identities fail before execution. Register each new
 test module exactly once in `tests/groups.json`.
 

@@ -559,7 +559,18 @@ def check_bundle_update(app, archive):
         db.close()
         settings = profile / "preview-settings.json"
         settings.write_text('{"target":"127.0.0.1:26624"}')
-        before = save.read_bytes(), settings.read_bytes()
+        kr = profile / "regions/KR"
+        kr_save = kr / "local/state/server.sqlite3"
+        kr_save.parent.mkdir(parents=True)
+        with sqlite3.connect(kr_save) as kr_db:
+            kr_db.execute("CREATE TABLE progress (level INTEGER)")
+            kr_db.execute("INSERT INTO progress VALUES (19)")
+        kr_db.close()
+        kr_settings = kr / "preview-settings.json"
+        kr_settings.write_text('{"target":"127.0.0.1:26625"}')
+        marker = profile / "launcher-region.json"
+        marker.write_text('{"base":"Global","active":"KR"}')
+        before = {p: p.read_bytes() for p in (save, settings, kr_save, kr_settings, marker)}
         release = updates.Release(build, url, archive.stat().st_size, digest, version)
         assert not mac_updates.is_newer(installed, updates.Release(3, "", 1, "", version))
         assert mac_updates.is_newer(installed, release)
@@ -568,6 +579,7 @@ def check_bundle_update(app, archive):
             with TestCase().assertRaisesRegex(ValueError, "SHA-256"):
                 mac_updates.install(installed, bad_release, lambda _: None)
             assert mac_updates.bundle_info(installed) == old
+            assert all(p.read_bytes() == data for p, data in before.items())
             root = tk.Tk()
             root.withdraw()
             try:
@@ -576,6 +588,7 @@ def check_bundle_update(app, archive):
                     patch.object(Preview, "update_package", return_value=installed),
                 ):
                     preview = Preview(root, profile)
+                assert preview.region == "KR" and preview.session.profile == kr
                 button = next(b for b in preview.actions if b.cget("text") == "Check for updates")
                 button.invoke()
                 deadline = time.monotonic() + 90
@@ -597,10 +610,10 @@ def check_bundle_update(app, archive):
                     root.destroy()
         assert mac_updates.bundle_info(installed) == info
         assert not mac_updates.is_newer(installed, release)
-        assert (save.read_bytes(), settings.read_bytes()) == before
+        assert all(p.read_bytes() == data for p, data in before.items())
         assert not list(directory.glob(".gt-launcher-update-*"))
     print(
-        "Check for updates installed a verified same-version build and preserved the save and settings."
+        "Check for updates installed a verified same-version build and preserved both regional saves and settings."
     )
 
 

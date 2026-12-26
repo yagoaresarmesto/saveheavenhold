@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Optional Chromium checks against real loopback servers and disposable saves."""
+"""Chromium checks against real loopback servers and disposable saves."""
 
 import json
 import os
@@ -16,6 +16,7 @@ from guardian_tales.web_panel.routes import MODES
 from guardian_tales.web_panel.server import WebPanel
 from tests.campaign.test_solo_dungeons import prepare_boss_tower, write_tables
 from tests.guild.test_guild_raid import synthetic_catalog, synthetic_static
+from tests.guild.test_raid_panel import prepare_raid_variants
 from tests.inventory.test_inventory_panel import prepare_inventory, seed_mastery
 
 
@@ -105,6 +106,28 @@ class DashboardBrowserTests(unittest.TestCase):
         page.reload()
         self.expect(season).to_have_value("1")
         self.assertEqual(guild_raid.load_selection(self.refs)["season_id"], 1)
+
+    def test_custom_raid_keeps_the_stock_jp_attack_until_explicitly_overridden(self):
+        prepare_raid_variants(self.root)
+        page = self.open_dashboard(WebPanel(self.refs, 0))
+        self.expect(page.locator("#season option:checked")).to_have_text("Season 2 · JP 2/4")
+        self.expect(page.locator("#active-bosses .jp-badge")).to_have_count(2)
+        page.get_by_text("Custom lineup", exact=True).click()
+        attacks = page.locator('#slots select[name="attack"]')
+        shared, viper = attacks.nth(2), attacks.nth(3)
+        self.expect(shared).to_be_disabled()
+        self.expect(shared.locator("option:checked")).to_have_text("3,000 · Std = JP")
+        self.expect(viper.locator("option:checked")).to_have_text("Auto · 1,500 · JP")
+        for value, attack, jp in (("3000", "3,000", False), ("", "1,500", True)):
+            viper.select_option(value)
+            page.locator("#apply").click()
+            self.expect(page.locator("#feedback")).to_contain_text("applied")
+            page.reload()
+            self.expect(viper).to_be_visible()
+            self.expect(viper).to_have_value(value)
+            stats = page.locator("#active-bosses .raid-stats").nth(3)
+            self.expect(stats).to_contain_text(attack)
+            self.expect(stats.locator(".jp-badge")).to_have_count(int(jp))
 
     def test_apply_and_restore_tower_level(self):
         stage = dict(

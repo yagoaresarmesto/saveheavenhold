@@ -56,7 +56,7 @@
     "modules": ["android.test_android_bridge", "android.test_mac_bridge"]
   },
   "integration": {
-    "description": "Loopback transport/TLS, packet codec, resources and optional dashboard browser checks",
+    "description": "Loopback transport/TLS, packet codec, resources and dashboard browser checks",
     "modules": ["integration.test_server", "integration.test_client_cert", "integration.test_assets", "integration.test_lobby_notice", "integration.test_dashboard_assets", "integration.test_dashboard_browser"]
   }
 }

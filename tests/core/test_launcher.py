@@ -423,6 +423,16 @@ class LauncherViewTests(unittest.TestCase):
                     self.assertEqual((ui.session.state / "server.sqlite3").read_text(), "3.58.0")
                     ui.switch_region("KR")
                     self.assertEqual((ui.session.state / "server.sqlite3").read_text(), "3.59.0")
+                    # Restart while both installs are valid, then round-trip the saved selection.
+                    reopened = self.empty_launcher(ui.home)
+                    self.assertEqual(reopened.region, "KR")
+                    self.assertEqual(reopened.session.profile, ui.session.profile)
+                    self.assertTrue(reopened.region_button.winfo_manager())
+                    reopened.switch_region("Global")
+                    self.assertEqual(reopened.session.profile, original)
+                    self.assertEqual(reopened.client_version, "3.57.0")
+                    reopened.switch_region("KR")
+                    self.assertEqual(reopened.client_version, "3.59.0")
                     (ui.session.content / "import-report.json").unlink()
                     ui.render()
                     self.assertFalse(ui.region_button.winfo_manager())
@@ -738,25 +748,60 @@ class LauncherUpdateTests(unittest.TestCase):
         )
 
     def test_windows_updates_preserve_both_regions_and_active_selection(self):
-        files = {
-            "local/state/server.sqlite3": b"global",
-            "local/client-data/content-manifest.json": b"global files",
-            "regions/KR/local/state/server.sqlite3": b"korean",
-            "regions/KR/local/client-data/content-manifest.json": b"korean files",
-            "launcher-region.json": b'{"active":"KR","base":"Global"}',
-        }
-        for name, value in files.items():
-            path = self.data / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(value)
+        self.check_region_updates("Global", "KR")
+
+    def test_windows_updates_preserve_a_korean_base_profile(self):
+        self.check_region_updates("KR", "Global")
+
+    def check_region_updates(self, base, active):
+        from guardian_tales.content.versions import client_identity, installed_version
+        from guardian_tales.launcher import profiles
+
+        versions = {"Global": "3.58.0", "KR": "3.59.0"}
+        for label, version in versions.items():
+            profile = self.data if label == base else self.data / "regions" / label
+            session = Session(profile)
+            session.state.mkdir(parents=True)
+            with closing(sqlite3.connect(session.state / "server.sqlite3")) as db, db:
+                db.execute("CREATE TABLE progress (region TEXT)")
+                db.execute("INSERT INTO progress VALUES (?)", (label,))
+            session.content.mkdir()
+            (session.content / "content-manifest.json").write_text(
+                json.dumps({"client": client_identity(version)})
+            )
+            profiles.write_settings(profile / "launcher.json", {"target": label})
+
+        marker = self.data / "launcher-region.json"
+        self.assertEqual(profiles.initial_regions(self.data, marker), (base, base))
+        profiles.write_settings(marker, {"base": base, "active": active})
+        before = {p: p.read_bytes() for p in self.data.rglob("*") if p.is_file()}
         package = self.root
         for number, slot in enumerate(("A", "B", "A"), start=1):
             blob, release = self.package(number)
+            if number == 2:
+                with self.assertRaises(OSError):
+                    self.install(package, release, blob, runtime_error=OSError("cannot start"))
+                self.assertEqual((self.root / updates.STORE / "current").read_text(), "A")
+                for path, data in before.items():
+                    self.assertEqual(path.read_bytes(), data, path)
             self.install(package, release, blob)
             package = self.root / updates.STORE / slot
-            profile = updates.installation_root(package) / "Player data"
-            for name, value in files.items():
-                self.assertEqual((profile / name).read_bytes(), value)
+            home = updates.installation_root(package) / "Player data"
+            self.assertEqual(home, self.data)
+            self.assertEqual(profiles.initial_regions(home, marker), (base, active))
+            for path, data in before.items():
+                self.assertEqual(path.read_bytes(), data, path)
+            for label, version in versions.items():
+                folder = profiles.profile_path(home, base, label)
+                session, _, settings = profiles.load_profile(
+                    folder, label, Session, "launcher.json"
+                )
+                self.assertEqual(settings["target"], label)
+                self.assertEqual(installed_version(session.content), version)
+                with closing(sqlite3.connect(session.state / "server.sqlite3")) as db:
+                    self.assertEqual(
+                        db.execute("SELECT region FROM progress").fetchall(), [(label,)]
+                    )
 
     def test_rotation_keeps_profile_and_original_while_updating_three_times(self):
         store = self.root / updates.STORE

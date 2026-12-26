@@ -2,7 +2,10 @@
 
 The suite uses standard-library `unittest`. Each group has a package under
 `tests/`, and [groups.json](groups.json) lists the modules in each package.
-CI and local validation run the full suite by default.
+The [Tests workflow](../.github/workflows/ci.yml) runs the suite on Linux
+with Python 3.11 and 3.13. Separate jobs run Chromium and the Windows
+launcher tests on pushes and pull requests. Local validation skips tests
+that require a different platform or optional tools.
 
 Run these commands from the repository root, with the project's Python environment:
 
@@ -33,7 +36,7 @@ order. Omit `--group` or use `--group all` to run the full suite sequentially.
 | [tetis](tetis/) | Offline battles, archived seasons, tactics progression, sweeps and the web editor |
 | [orbital](orbital/) | Orbital Lift entry, progress, formation saves and board editor |
 | [android](android/) | Temporary Android bridge configuration and restoration |
-| [integration](integration/) | Client certificates, loopback TLS and transport, resource serving, lobby notices and optional dashboard browser checks |
+| [integration](integration/) | Client certificates, loopback TLS and transport, resource serving, lobby notices and dashboard browser checks |
 
 Grouping is by module responsibility. Some modules contain both small contract
 tests and integration checks; the labels do not replace their individual test
@@ -66,14 +69,28 @@ Imports of shared fixtures do not require assigning their modules to a second
 group. Run the relevant groups during iteration and the complete suite before
 publishing a verified change.
 
-## Optional dashboard browser checks
+## Regional profiles and content
+
+The Windows launcher tests switch between Global and KR, reopen the launcher
+and check both installation orders. Update tests use disposable SQLite saves
+and check each region's progress, settings and manifest after successful
+updates and a failed update followed by a retry. The separate
+[macOS build check](../experiments/macos-launcher/smoke.py) verifies both
+saves, settings and the active region when updating the packaged application.
+
+Content pack tests allow undeclared optional catalogs. They verify that
+missing or changed files listed in the manifest fail verification and that
+a failed replacement keeps the existing installation and save intact.
+
+## Dashboard browser checks
 
 The default suite checks that rendered pages and their imports resolve to
-registered assets. The optional [Chromium tests](integration/test_dashboard_browser.py)
+registered assets. The [Chromium tests](integration/test_dashboard_browser.py)
 open all dashboard tabs and the equipment preview on disposable loopback servers.
-They exercise compact navigation, search, pending edits, Raid rotations, Tower
-bosses and levels, the Colosseum picker, Mastery presets, equipment dialogs,
-card cancellation and inventory access after a lock or connection failure.
+They exercise compact navigation, search, pending edits, Raid rotations,
+JP attack selection and restoring automatic values, Tower bosses and levels,
+the Colosseum picker, Mastery presets, equipment dialogs, card cancellation
+and inventory access after a lock or connection failure.
 
 The tests use synthetic catalogs and temporary databases. The Colosseum picker
 test supplies a small synthetic roster directly to the browser. These checks
@@ -83,7 +100,7 @@ Install the optional browser tools in a development environment with network
 access. From PowerShell, run
 
 ```powershell
-python -m pip install playwright
+python -m pip install "playwright==1.57.0"
 python -m playwright install chromium
 $env:GT_BROWSER_TESTS = "1"
 python -m unittest -v tests.integration.test_dashboard_browser
