@@ -30,7 +30,8 @@ jobs:
       - run: python scripts/check_repository.py
 
   dashboard:
-    runs-on: ubuntu-latest
+    # Keep the runner compatible with the pinned Playwright browser dependencies.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       GT_BROWSER_TESTS: "1"
